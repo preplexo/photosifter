@@ -67,6 +67,15 @@ struct HistoryView: View {
                 )
             }
 
+            if vm.totalCompressedCount > 0 {
+                statTile(
+                    value: "\(vm.totalCompressedCount)",
+                    label: "Videos compressed",
+                    color: .appAccent
+                )
+                .accessibilityIdentifier("historyCompressedTile")
+            }
+
             CoverageBarView(
                 keptCount: vm.totalKeptCount,
                 deletedCount: vm.totalDeletedCount,

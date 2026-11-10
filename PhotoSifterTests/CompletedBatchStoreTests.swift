@@ -46,6 +46,30 @@ final class CompletedBatchStoreTests: XCTestCase {
         XCTAssertEqual(loaded[1].id, first.id)
     }
 
+    func testVideoBatchSurvivesReload() async {
+        await store.append(.videos(compressed: 3, deleted: 2, kept: 4, savedBytes: 900))
+        let fresh = CompletedBatchStore(fileURL: tempURL)
+        let loaded = await fresh.loadAll()
+        XCTAssertEqual(loaded.count, 1)
+        XCTAssertEqual(loaded.first?.kind, .videos)
+        XCTAssertEqual(loaded.first?.compressedCount, 3)
+        XCTAssertEqual(loaded.first?.deletedCount, 2)
+        XCTAssertEqual(loaded.first?.photoCount, 9)
+        XCTAssertEqual(loaded.first?.savedBytes, 900)
+        XCTAssertEqual(loaded.first?.isRevisitable, false)
+    }
+
+    func testBatchSavedBeforeVideosStillLoads() throws {
+        let legacy = """
+        [{"id":"\(UUID().uuidString)","photoCount":4,"deletedCount":2,"savedBytes":10,
+          "completedAt":0,"previewAssetIdentifiers":[]}]
+        """
+        let loaded = try JSONDecoder().decode([CompletedBatch].self, from: Data(legacy.utf8))
+        XCTAssertEqual(loaded.first?.deletedCount, 2)
+        XCTAssertNil(loaded.first?.kind)
+        XCTAssertEqual(loaded.first?.isVideoBatch, false)
+    }
+
     // MARK: - Helpers
 
     private func makeBatch(deleted: Int, bytes: Int64) -> CompletedBatch {

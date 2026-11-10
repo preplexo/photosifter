@@ -7,17 +7,33 @@ import SwiftUI
 struct HistoryRowView: View {
     let batch: CompletedBatch
 
+    private static let photoSymbol = "checkmark.circle.fill"
+    private static let videoSymbol = "video.fill"
+
+    private var compressedCount: Int { batch.compressedCount ?? 0 }
+    private var videoKeptCount: Int {
+        batch.isVideoBatch ? max(0, batch.photoCount - batch.deletedCount - compressedCount) : 0
+    }
+
     private static let dateFormat: Date.FormatStyle =
         .dateTime.month(.abbreviated).day().year()
 
     var body: some View {
         HStack(spacing: 12) {
-            Image(systemName: "checkmark.circle.fill")
+            Image(systemName: batch.isVideoBatch ? Self.videoSymbol : Self.photoSymbol)
                 .scaledFont(size: 18)
                 .foregroundStyle(.appKeep.opacity(0.7))
 
             VStack(alignment: .leading, spacing: 2) {
-                if let date = batch.captureDate {
+                if batch.isVideoBatch {
+                    HStack(spacing: 6) {
+                        Text("Videos")
+                            .foregroundStyle(.appForeground)
+                        Text(batch.completedAt, format: Self.dateFormat)
+                            .foregroundStyle(.appTextSecondary)
+                    }
+                    .scaledFont(size: 14, weight: .semibold, design: .rounded)
+                } else if let date = batch.captureDate {
                     Text(date, format: Self.dateFormat)
                         .scaledFont(size: 14, weight: .semibold, design: .rounded)
                         .foregroundStyle(.appForeground)
@@ -28,6 +44,13 @@ struct HistoryRowView: View {
                 }
 
                 HStack(spacing: 6) {
+                    if compressedCount > 0 {
+                        Text("\(compressedCount) compressed")
+                            .foregroundStyle(.appAccent)
+                        if batch.deletedCount > 0 || batch.savedBytes > 0 {
+                            Text("·").foregroundStyle(.appTextSecondary)
+                        }
+                    }
                     if batch.deletedCount > 0 {
                         Text("\(batch.deletedCount) deleted")
                             .foregroundStyle(.appDelete)
@@ -39,7 +62,14 @@ struct HistoryRowView: View {
                         Text(ByteCountFormatter.string(fromByteCount: batch.savedBytes, countStyle: .file))
                             .foregroundStyle(.appAccent)
                     }
-                    if batch.deletedCount == 0 && batch.savedBytes == 0 {
+                    if videoKeptCount > 0 {
+                        if compressedCount > 0 || batch.deletedCount > 0 || batch.savedBytes > 0 {
+                            Text("·").foregroundStyle(.appTextSecondary)
+                        }
+                        Text("\(videoKeptCount) kept")
+                            .foregroundStyle(.appKeep)
+                    }
+                    if batch.deletedCount == 0 && batch.savedBytes == 0 && compressedCount == 0 && videoKeptCount == 0 {
                         Text("Reviewed — nothing deleted")
                             .foregroundStyle(.appTextSecondary)
                     }
