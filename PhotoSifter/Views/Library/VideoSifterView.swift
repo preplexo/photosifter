@@ -9,6 +9,7 @@ struct VideoSifterView: View {
     let vm: VideoSifterViewModel
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(LibraryViewModel.self) private var libraryVM
     @State private var imageCache = ImagePreloadCache()
     @State private var dragProgress: Double = 0
     @State private var throwCommand: ThrowCommand?
@@ -240,6 +241,14 @@ struct VideoSifterView: View {
         guard vm.hasPendingDecisions, !vm.isApplying else { return }
         await vm.apply()
         guard let result = vm.lastResult else { return }
+        if result.compressedCount + result.deletedCount + result.keptCount > 0 {
+            await libraryVM.recordVideoBatch(.videos(
+                compressed: result.compressedCount,
+                deleted: result.deletedCount,
+                kept: result.keptCount,
+                savedBytes: result.savedBytes
+            ))
+        }
         if result.deleteDeclined || result.failure != nil {
             SoundManager.shared.playFailure()
         } else {

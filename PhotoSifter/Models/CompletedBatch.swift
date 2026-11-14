@@ -24,6 +24,29 @@ struct CompletedBatch: Codable, Identifiable, Sendable {
     /// Stability: only stable *within a single app run* — `PhotoGroup.id` is
     /// regenerated each scan. Cross-launch merging is out of scope here.
     var sourceGroupID: UUID? = nil
+    var kind: Kind? = nil
+    var compressedCount: Int? = nil
+
+    enum Kind: String, Codable, Sendable {
+        case photos
+        case videos
+    }
+
+    var isVideoBatch: Bool { kind == .videos }
+
+    static func videos(compressed: Int, deleted: Int, kept: Int, savedBytes: Int64) -> CompletedBatch {
+        CompletedBatch(
+            id: UUID(),
+            photoCount: compressed + deleted + kept,
+            deletedCount: deleted,
+            savedBytes: savedBytes,
+            completedAt: Date(),
+            captureDate: nil,
+            previewAssetIdentifiers: [],
+            kind: .videos,
+            compressedCount: compressed
+        )
+    }
 
     /// A batch is "revisitable" if it still has kept photos we can re-flick.
     /// Old batches (no `keptAssetIdentifiers`) fall through to the History list.

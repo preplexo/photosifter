@@ -55,6 +55,7 @@ final class LibraryViewModel {
 
     var totalDeletedCount: Int { completedBatches.reduce(0) { $0 + $1.deletedCount } }
     var totalSavedBytes: Int64 { completedBatches.reduce(Int64(0)) { $0 + $1.savedBytes } }
+    var totalCompressedCount: Int { completedBatches.reduce(0) { $0 + ($1.compressedCount ?? 0) } }
     /// Count of photos kept across all batches (i.e. photos that survived sifting).
     /// Falls back to `photoCount - deletedCount` for legacy batches missing
     /// `keptAssetIdentifiers`, so this remains stable across the migration.
@@ -453,6 +454,11 @@ final class LibraryViewModel {
     ///    rolls into one History row with delete-bytes accumulated.
     ///
     /// Otherwise the batch is appended as a new row.
+    func recordVideoBatch(_ batch: CompletedBatch) async {
+        await CompletedBatchStore.shared.append(batch)
+        completedBatches.insert(batch, at: 0)
+    }
+
     func recordCompletedBatch(_ batch: CompletedBatch) async {
         // Restore-merge path: re-flick of a Revisit card.
         if let sourceID = currentRestoreSourceBatchID,
