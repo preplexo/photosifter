@@ -43,7 +43,7 @@ struct PermissionView: View {
                     PostHogAppLogger.photoLibraryAccessRequested()
                     Task { await onRequest() }
                 } label: {
-                    Text("Allow Full Access")
+                    Text("Continue")
                         .scaledFont(size: 18, weight: .semibold, design: .rounded)
                         .foregroundStyle(.appOnKeep)
                         .frame(maxWidth: .infinity)

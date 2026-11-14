@@ -54,7 +54,7 @@ What it does (takes ~30s, ~90s with `--build`):
 2. Shuts the simulator down and **wipes its whole photo library** (`data/Media/DCIM` + `PhotoData`) and all FlickPic app state (Application Support JSON, UserDefaults, caches).
 3. Boots, imports the 100 photos, resets Photos permission, launches the app.
 
-The app opens on the **first-launch permission screen** — that is expected. Tap "Allow Full Access", then allow in the iOS prompt.
+The app opens on the **first-launch permission screen** — that is expected. Tap "Continue", then allow in the iOS prompt.
 
 Expected result on the simulator (time-proximity similarity, see below):
 

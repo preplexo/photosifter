@@ -62,7 +62,7 @@ rm -rf "${PHOTOS_DIR}"
 swift "${ROOT}/scripts/seed/GenerateSeedPhotos.swift" "${PHOTOS_DIR}"
 
 log "Booting simulator ${DEVICE}"
-open -a Simulator --args -CurrentDeviceUDID "${DEVICE}"
+open -a Simulator --args -CurrentDeviceUDID "${DEVICE}" 2>/dev/null || true
 boot
 
 if [[ "${BUILD}" == 1 ]]; then
