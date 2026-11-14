@@ -30,6 +30,31 @@ struct ScanProgress: Equatable, Sendable {
     var isActive: Bool { phase == .reading || phase == .comparing }
 }
 
+/// How much of the photo library the app can see.
+enum LibraryAccess: String, Codable, Sendable {
+    case limited
+    case full
+
+    init?(_ status: PHAuthorizationStatus) {
+        switch status {
+        case .authorized: self = .full
+        case .limited: self = .limited
+        default: return nil
+        }
+    }
+
+    /// Date to fetch photos from, or `nil` for the whole library.
+    ///
+    /// A limited selection always scans in full: photos added to it keep their
+    /// old dates. A full-access scan uses the saved cutoff only when the last
+    /// finished scan also had full access. Otherwise photos that just became
+    /// visible (old modification dates) would be skipped.
+    func scanCutoff(lastScan: LibraryAccess?, savedCutoff: Date?) -> Date? {
+        guard self == .full, lastScan == .full else { return nil }
+        return savedCutoff
+    }
+}
+
 enum ScanEvent: Sendable {
     case group(PhotoGroup)
     case progress(ScanProgress)
@@ -64,6 +89,14 @@ actor GroupingService {
     private let fileSizesURL: URL = {
         let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
         return support.appendingPathComponent("file_sizes.json")
+    }()
+    private let pendingFlicksURL: URL = {
+        let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        return support.appendingPathComponent("pending_flicks.json")
+    }()
+    private let scanAccessURL: URL = {
+        let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        return support.appendingPathComponent("scan_access.json")
     }()
 
     private var fileSizeCache: [String: Int64]? = nil
@@ -319,6 +352,39 @@ actor GroupingService {
         try? data.write(to: scanCutoffURL, options: .atomic)
     }
 
+    /// Photo access the last finished scan ran with. `nil` when no scan has
+    /// recorded it yet (fresh install, or a build from before this was stored).
+    func loadScanAccess() -> LibraryAccess? {
+        guard let data = try? Data(contentsOf: scanAccessURL) else { return nil }
+        return try? JSONDecoder().decode(LibraryAccess.self, from: data)
+    }
+
+    func saveScanAccess(_ access: LibraryAccess) {
+        guard let data = try? JSONEncoder().encode(access) else { return }
+        try? data.write(to: scanAccessURL, options: .atomic)
+    }
+
+    // MARK: - Pending Flick Forever decisions
+
+    /// Keep/delete choices made on the home deck that were not applied yet,
+    /// keyed by localIdentifier. Written on every change so closing the app
+    /// never loses them.
+    nonisolated func loadPendingFlicks() -> [String: Decision] {
+        guard let data = try? Data(contentsOf: pendingFlicksURL),
+              let raw = try? JSONDecoder().decode([String: String].self, from: data)
+        else { return [:] }
+        return raw.compactMapValues { Decision(rawValue: $0) }
+    }
+
+    func savePendingFlicks(_ decisions: [String: Decision]) {
+        guard !decisions.isEmpty else {
+            try? FileManager.default.removeItem(at: pendingFlicksURL)
+            return
+        }
+        guard let data = try? JSONEncoder().encode(decisions.mapValues(\.rawValue)) else { return }
+        try? data.write(to: pendingFlicksURL, options: .atomic)
+    }
+
     func loadFlickedIdentifiers() -> Set<String> {
         guard let data = try? Data(contentsOf: flickedURL),
               let ids = try? JSONDecoder().decode([String].self, from: data)
@@ -347,6 +413,7 @@ actor GroupingService {
         try? FileManager.default.removeItem(at: cacheURL)
         try? FileManager.default.removeItem(at: decisionsURL)
         try? FileManager.default.removeItem(at: scanCutoffURL)
+        try? FileManager.default.removeItem(at: scanAccessURL)
     }
 
     // MARK: - Scan plan

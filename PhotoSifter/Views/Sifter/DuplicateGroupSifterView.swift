@@ -18,7 +18,7 @@ struct DuplicateGroupSifterView: View {
 
     var body: some View {
         ZStack {
-            Color.appBackground.ignoresSafeArea()
+            GlassBackdrop()
             if isDone {
                 summaryContent
             } else if vm.isCommitting {
@@ -28,23 +28,9 @@ struct DuplicateGroupSifterView: View {
             }
             swipeVignette.allowsHitTesting(false)
         }
-        .navigationBarBackButtonHidden(true)
-        .interactiveBackSwipe(enabled: !vm.isCommitting)
         .navigationTitle(navigationTitle)
         .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            ToolbarItem(placement: .topBarLeading) {
-                Button { dismiss() } label: {
-                    HStack(spacing: 4) {
-                        Image(systemName: "chevron.backward")
-                            .font(.system(.body, weight: .semibold))
-                        Text("Back")
-                            .font(.system(.body))
-                    }
-                    .foregroundStyle(.appForeground)
-                }
-            }
-        }
+        .sideMenuToolbar(locked: vm.isCommitting)
         .onChange(of: vm.isComplete) { _, complete in
             guard complete else { return }
             Task {
@@ -62,7 +48,7 @@ struct DuplicateGroupSifterView: View {
                     isDone = true
                 default:
                     // cancelledByUser or failed — stay on the swipe screen so the
-                    // user can retry via the back button or try again later.
+                    // user can retry or try again later.
                     SoundManager.shared.playFailure()
                 }
             }

@@ -47,11 +47,7 @@ struct CompletedBatchCardView: View {
             .padding(.horizontal, 10)
             .padding(.vertical, 10)
         }
-        .background(Color.appCard.opacity(0.3), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .stroke(Color.appForeground.opacity(0.06), lineWidth: 1)
-        )
+        .appGlassPanel(in: RoundedRectangle(cornerRadius: 16, style: .continuous))
         .task { await loadThumbnail() }
     }
 
@@ -86,7 +82,7 @@ struct CompletedBatchCardView: View {
                             .resizable()
                             .scaledToFill()
                     } else {
-                        Color.appBackground
+                        Color.appForeground.opacity(0.06)
                     }
                 }
                 .frame(width: geo.size.width, height: frontHeight)

@@ -41,7 +41,7 @@ struct VideoSifterView: View {
         .animation(.easeInOut(duration: 0.3), value: vm.lastResult)
         .animation(.easeInOut(duration: 0.3), value: vm.isQueueExhausted)
         .navigationBarTitleDisplayMode(.inline)
-        .navigationBarBackButtonHidden(vm.isApplying)
+        .sideMenuToolbar(locked: vm.isApplying)
         .toolbar {
             ToolbarItem(placement: .principal) { titleView }
             if vm.sessionSavedBytes > 0 {

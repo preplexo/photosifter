@@ -38,6 +38,13 @@ final class HapticManager {
         deletePlayer = try? engine.makePlayer(with: Self.deletePattern())
     }
 
+    /// The engine shuts itself down when idle, and the next `player.start`
+    /// restarts it on the main thread, which drops frames on the first throw.
+    /// Starting it off the main thread when a drag begins hides that cost.
+    func warmUp() {
+        engine?.start(completionHandler: nil)
+    }
+
     func playKeep() {
         if play(keepPlayer) { return }
         rigid.impactOccurred(intensity: 0.9)
@@ -68,26 +75,13 @@ final class HapticManager {
         ], parameters: [])
     }
 
+    /// The keep double tap with the edge taken off: same rhythm, round
+    /// and soft instead of crisp, so the two read as a pair.
     private static func deletePattern() throws -> CHHapticPattern {
-        let thud = transient(at: 0, intensity: 1.0, sharpness: 0.15)
-        let rumble = CHHapticEvent(
-            eventType: .hapticContinuous,
-            parameters: [
-                CHHapticEventParameter(parameterID: .hapticIntensity, value: 0.55),
-                CHHapticEventParameter(parameterID: .hapticSharpness, value: 0.05),
-            ],
-            relativeTime: 0.01,
-            duration: DeleteThud.tail
-        )
-        let fade = CHHapticParameterCurve(
-            parameterID: .hapticIntensityControl,
-            controlPoints: [
-                .init(relativeTime: 0, value: 1),
-                .init(relativeTime: DeleteThud.tail, value: 0),
-            ],
-            relativeTime: 0.01
-        )
-        return try CHHapticPattern(events: [thud, rumble], parameterCurves: [fade])
+        try CHHapticPattern(events: [
+            transient(at: 0, intensity: 0.95, sharpness: 0.35),
+            transient(at: KeepTap.gap, intensity: 0.6, sharpness: 0.2),
+        ], parameters: [])
     }
 
     private static func transient(at time: TimeInterval, intensity: Float, sharpness: Float) -> CHHapticEvent {
@@ -148,6 +142,3 @@ private enum KeepTap {
     static let gap: TimeInterval = 0.07
 }
 
-private enum DeleteThud {
-    static let tail: TimeInterval = 0.22
-}

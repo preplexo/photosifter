@@ -18,6 +18,7 @@
 		A008 /* SifterViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = B008 /* SifterViewModel.swift */; };
 		A009 /* PermissionView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B009 /* PermissionView.swift */; };
 		A010 /* HomeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B010 /* HomeView.swift */; };
+		SMN1 /* SideMenu.swift in Sources */ = {isa = PBXBuildFile; fileRef = SMN2 /* SideMenu.swift */; };
 		MM01 /* MemoriesView.swift in Sources */ = {isa = PBXBuildFile; fileRef = MM02 /* MemoriesView.swift */; };
 		VC06 /* VideoTrimBar.swift in Sources */ = {isa = PBXBuildFile; fileRef = VC56 /* VideoTrimBar.swift */; };
 		VC05 /* VideoSifterControls.swift in Sources */ = {isa = PBXBuildFile; fileRef = VC55 /* VideoSifterControls.swift */; };
@@ -29,9 +30,9 @@
 		A015 /* SessionSummaryView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B015 /* SessionSummaryView.swift */; };
 		A016 /* HapticManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = B016 /* HapticManager.swift */; };
 		A017 /* SoundManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = B017 /* SoundManager.swift */; };
-		A0F1 /* InteractiveBackSwipe.swift in Sources */ = {isa = PBXBuildFile; fileRef = B0F1 /* InteractiveBackSwipe.swift */; };
 		A0F3 /* Accessibility+App.swift in Sources */ = {isa = PBXBuildFile; fileRef = B0F3 /* Accessibility+App.swift */; };
 		GL01 /* Glass+App.swift in Sources */ = {isa = PBXBuildFile; fileRef = GL02 /* Glass+App.swift */; };
+		GBD1 /* GlassBackdrop.swift in Sources */ = {isa = PBXBuildFile; fileRef = GBD2 /* GlassBackdrop.swift */; };
 		A0F4 /* AsyncLimiter.swift in Sources */ = {isa = PBXBuildFile; fileRef = B0F4 /* AsyncLimiter.swift */; };
 		A0F5 /* ScanProgressView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B0F5 /* ScanProgressView.swift */; };
 		T020 /* SweepSifterViewModelTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = S020 /* SweepSifterViewModelTests.swift */; };
@@ -120,6 +121,7 @@
 		B008 /* SifterViewModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SifterViewModel.swift; sourceTree = "<group>"; };
 		B009 /* PermissionView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PermissionView.swift; sourceTree = "<group>"; };
 		B010 /* HomeView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HomeView.swift; sourceTree = "<group>"; };
+		SMN2 /* SideMenu.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SideMenu.swift; sourceTree = "<group>"; };
 		MM02 /* MemoriesView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MemoriesView.swift; sourceTree = "<group>"; };
 		VC56 /* VideoTrimBar.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VideoTrimBar.swift; sourceTree = "<group>"; };
 		VC55 /* VideoSifterControls.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VideoSifterControls.swift; sourceTree = "<group>"; };
@@ -131,9 +133,9 @@
 		B015 /* SessionSummaryView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SessionSummaryView.swift; sourceTree = "<group>"; };
 		B016 /* HapticManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HapticManager.swift; sourceTree = "<group>"; };
 		B017 /* SoundManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SoundManager.swift; sourceTree = "<group>"; };
-		B0F1 /* InteractiveBackSwipe.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InteractiveBackSwipe.swift; sourceTree = "<group>"; };
 		B0F3 /* Accessibility+App.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Accessibility+App.swift"; sourceTree = "<group>"; };
 		GL02 /* Glass+App.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Glass+App.swift"; sourceTree = "<group>"; };
+		GBD2 /* GlassBackdrop.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GlassBackdrop.swift; sourceTree = "<group>"; };
 		B0F4 /* AsyncLimiter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AsyncLimiter.swift; sourceTree = "<group>"; };
 		B0F5 /* ScanProgressView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScanProgressView.swift; sourceTree = "<group>"; };
 		S020 /* SweepSifterViewModelTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SweepSifterViewModelTests.swift; sourceTree = "<group>"; };
@@ -300,7 +302,6 @@
 				B017 /* SoundManager.swift */,
 				B018 /* Color+App.swift */,
 				B01A /* AppSettings.swift */,
-				B0F1 /* InteractiveBackSwipe.swift */,
 				B0F2 /* Font+App.swift */,
 				B0F3 /* Accessibility+App.swift */,
 				GL02 /* Glass+App.swift */,
@@ -330,6 +331,7 @@
 				GRP_VSIFT /* Sifter */,
 				GRP_VSUM /* Summary */,
 				GRP_VSET /* Settings */,
+				GRP_VSHR /* Shared */,
 			);
 			path = Views;
 			sourceTree = "<group>";
@@ -338,6 +340,7 @@
 			isa = PBXGroup;
 			children = (
 				B010 /* HomeView.swift */,
+				SMN2 /* SideMenu.swift */,
 				MM02 /* MemoriesView.swift */,
 				VC56 /* VideoTrimBar.swift */,
 				VC55 /* VideoSifterControls.swift */,
@@ -401,6 +404,14 @@
 				B01B /* SettingsView.swift */,
 			);
 			path = Settings;
+			sourceTree = "<group>";
+		};
+		GRP_VSHR /* Shared */ = {
+			isa = PBXGroup;
+			children = (
+				GBD2 /* GlassBackdrop.swift */,
+			);
+			path = Shared;
 			sourceTree = "<group>";
 		};
 		MAIN /* PhotoSifter */ = {
@@ -597,6 +608,7 @@
 				A008 /* SifterViewModel.swift in Sources */,
 				A009 /* PermissionView.swift in Sources */,
 				A010 /* HomeView.swift in Sources */,
+				SMN1 /* SideMenu.swift in Sources */,
 				MM01 /* MemoriesView.swift in Sources */,
 				VC06 /* VideoTrimBar.swift in Sources */,
 				VC05 /* VideoSifterControls.swift in Sources */,
@@ -610,9 +622,9 @@
 				A017 /* SoundManager.swift in Sources */,
 				A018 /* Color+App.swift in Sources */,
 				A01A /* AppSettings.swift in Sources */,
-				A0F1 /* InteractiveBackSwipe.swift in Sources */,
 				A0F3 /* Accessibility+App.swift in Sources */,
 				GL01 /* Glass+App.swift in Sources */,
+				GBD1 /* GlassBackdrop.swift in Sources */,
 				A0F4 /* AsyncLimiter.swift in Sources */,
 				A0F5 /* ScanProgressView.swift in Sources */,
 				A0F2 /* Font+App.swift in Sources */,

@@ -45,6 +45,9 @@ struct ThrowCommand: Equatable {
 struct SwipeCardView: View {
     let asset: PHAsset
     let preloadedImage: UIImage?
+    /// Shared with the parent's preloader, so a card that appears before its
+    /// preload finished joins that load instead of starting a second one.
+    var imageCache: ImagePreloadCache? = nil
     let onSwipeRight: () -> Void
     let onSwipeLeft: () -> Void
     var onSkip: (() -> Void)? = nil
@@ -204,11 +207,7 @@ struct SwipeCardView: View {
             if let preloaded = preloadedImage {
                 imageState = .loaded(preloaded)
             } else {
-                switch await PhotoLibraryService.shared.loadDisplayImage(for: asset) {
-                case .loaded(let img): imageState = .loaded(img)
-                case .iCloudOnly:      imageState = .iCloudOnly
-                case .failed:          imageState = .failed
-                }
+                await loadImage()
             }
 
             // PHAsset property access can trigger a synchronous Photos DB fetch
@@ -251,6 +250,19 @@ let acceptable: Set<PHAssetResourceType> = [
         }
     }
 
+    private func loadImage() async {
+        switch await fullImage() {
+        case .loaded(let img): imageState = .loaded(img)
+        case .iCloudOnly:      imageState = .iCloudOnly
+        case .failed:          imageState = .failed
+        }
+    }
+
+    private func fullImage() async -> FullImageResult {
+        if let imageCache { return await imageCache.load(asset) }
+        return await PhotoLibraryService.shared.loadDisplayImage(for: asset)
+    }
+
     // MARK: - Card photo
 
     @ViewBuilder
@@ -264,6 +276,7 @@ let acceptable: Set<PHAssetResourceType> = [
                     .frame(width: size.width, height: size.height)
                     .blur(radius: 28, opaque: true)
                     .brightness(-0.08)
+                    .allowsHitTesting(false)
                 Image(uiImage: isFocusing ? focusImage ?? image : image)
                     .resizable()
                     .scaledToFit()
@@ -402,6 +415,7 @@ let acceptable: Set<PHAssetResourceType> = [
                     }
                     isDragging = true
                     grabAnchor = Self.unitPoint(of: value.startLocation, in: frame)
+                    HapticManager.shared.warmUp()
                 }
                 offset = damped(value.translation)
             }

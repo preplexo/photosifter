@@ -7,10 +7,13 @@ enum FullImageResult {
     case failed
 }
 
+/// Image loads, fetches and iCloud probes are `nonisolated`: they keep no
+/// actor state, and running them on the actor made the first card's image
+/// wait behind the launch scan's whole-library fetch and resource probes.
 actor PhotoLibraryService {
     static let shared = PhotoLibraryService()
 
-    private let imageManager = PHCachingImageManager()
+    nonisolated(unsafe) private let imageManager = PHCachingImageManager()
 
     func requestAuthorization() async -> PHAuthorizationStatus {
         await PHPhotoLibrary.requestAuthorization(for: .readWrite)
@@ -24,7 +27,7 @@ actor PhotoLibraryService {
     /// Using modificationDate (rather than creationDate) means photos restored from
     /// Recently Deleted are re-fetched if iOS bumps their modificationDate on restoration.
     /// Sorted by creationDate so time bucketing doesn't depend on edit order.
-    func fetchAllAssets(since cutoff: Date? = nil) -> [PHAsset] {
+    nonisolated func fetchAllAssets(since cutoff: Date? = nil) async -> [PHAsset] {
         let options = PHFetchOptions()
         options.sortDescriptors = [NSSortDescriptor(key: "creationDate", ascending: true)]
         // Only filter by mediaType in the DB predicate — PHQuery doesn't support
@@ -47,7 +50,7 @@ actor PhotoLibraryService {
         return assets
     }
 
-    func loadThumbnail(for asset: PHAsset, size: CGSize) async -> UIImage? {
+    nonisolated func loadThumbnail(for asset: PHAsset, size: CGSize) async -> UIImage? {
         await withCheckedContinuation { continuation in
             let options = PHImageRequestOptions()
             options.deliveryMode = .opportunistic
@@ -74,7 +77,7 @@ actor PhotoLibraryService {
     /// Progressive thumbnail loader: yields the OS-cached degraded image first
     /// (instant) and then the full-quality image (slower). Consumers that want a
     /// snappy grid should drive a `@State` image off the latest yielded value.
-    func loadThumbnailStream(for asset: PHAsset, size: CGSize) -> AsyncStream<UIImage> {
+    nonisolated func loadThumbnailStream(for asset: PHAsset, size: CGSize) -> AsyncStream<UIImage> {
         let options = PHImageRequestOptions()
         options.deliveryMode = .opportunistic
         options.resizeMode = .fast
@@ -101,15 +104,15 @@ actor PhotoLibraryService {
     /// Load an image sized for on-screen display (≤2048px on the long edge).
     /// Much faster to decode than full resolution; quality is indistinguishable
     /// on any iPhone screen. Use this for swipe cards.
-    func loadDisplayImage(for asset: PHAsset) async -> FullImageResult {
+    nonisolated func loadDisplayImage(for asset: PHAsset) async -> FullImageResult {
         await loadFullImage(for: asset, targetSize: CGSize(width: 2048, height: 2048))
     }
 
-    func loadFullImage(for asset: PHAsset) async -> FullImageResult {
+    nonisolated func loadFullImage(for asset: PHAsset) async -> FullImageResult {
         await loadFullImage(for: asset, targetSize: PHImageManagerMaximumSize)
     }
 
-    func loadFocusImage(for asset: PHAsset) async -> UIImage? {
+    nonisolated func loadFocusImage(for asset: PHAsset) async -> UIImage? {
         let side = PhotoLibraryService.focusImageMaxSide
         guard case .loaded(let image) = await loadFullImage(for: asset, targetSize: CGSize(width: side, height: side)) else { return nil }
         return image
@@ -117,7 +120,16 @@ actor PhotoLibraryService {
 
     static let focusImageMaxSide: CGFloat = 4096
 
-    private func loadFullImage(for asset: PHAsset, targetSize: CGSize) async -> FullImageResult {
+    /// PhotoKit can hand back an image that is decoded only when first drawn,
+    /// which happens on the main thread mid-swipe. Decoding here, off the main
+    /// thread, keeps the card throw smooth.
+    nonisolated private func loadFullImage(for asset: PHAsset, targetSize: CGSize) async -> FullImageResult {
+        let result = await requestFullImage(for: asset, targetSize: targetSize)
+        guard case .loaded(let image) = result else { return result }
+        return .loaded(await image.byPreparingForDisplay() ?? image)
+    }
+
+    nonisolated private func requestFullImage(for asset: PHAsset, targetSize: CGSize) async -> FullImageResult {
         await withCheckedContinuation { continuation in
             let options = PHImageRequestOptions()
             options.deliveryMode = .highQualityFormat
@@ -147,7 +159,7 @@ actor PhotoLibraryService {
     /// Returns true if the primary image resource is stored on this device.
     /// Uses PHAssetResourceManager with network disabled — cancels after the
     /// first data chunk so we never read the full file, just confirm it exists locally.
-    func isLocallyAvailable(_ asset: PHAsset) async -> Bool {
+    nonisolated func isLocallyAvailable(_ asset: PHAsset) async -> Bool {
         let types: Set<PHAssetResourceType> = [.photo, .fullSizePhoto, .alternatePhoto, .adjustmentBasePhoto]
         guard let resource = PHAssetResource.assetResources(for: asset)
             .first(where: { types.contains($0.type) }) else { return false }
@@ -179,7 +191,7 @@ actor PhotoLibraryService {
         }
     }
 
-    func startCachingThumbnails(for assets: [PHAsset], size: CGSize) {
+    nonisolated func startCachingThumbnails(for assets: [PHAsset], size: CGSize) {
         imageManager.startCachingImages(
             for: assets,
             targetSize: size,

@@ -6,7 +6,7 @@ struct PermissionView: View {
 
     var body: some View {
         ZStack {
-            Color.appBackground.ignoresSafeArea()
+            GlassBackdrop()
 
             VStack(spacing: 40) {
                 Spacer()

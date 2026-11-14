@@ -103,6 +103,8 @@ iCloud handling: when `AppSettings.cloudDownloadEnabled == false`, both burst an
 | `group_decisions.json` | `[String: [String: String]]` | Per-group decisions. **Outer key** = sorted localIdentifiers joined by `\|` (stable across launches because `PhotoGroup.id` UUID is regenerated each scan — see `persistenceKey(for:)`). |
 | `flicked_identifiers.json` | `[String]` | LocalIdentifiers of photos in completed groups. Vision skips these on rescan. |
 | `scan_cutoff.json` | `Date` | Last full-scan timestamp. |
+| `scan_access.json` | `LibraryAccess` | Photo access (`limited`/`full`) of the last finished scan. A full-access launch uses `scan_cutoff` only if this is `full`, so going from limited to full access rescans the whole library. |
+| `pending_flicks.json` | `[String: String]` | Flick Forever keep/delete choices not applied yet, by localIdentifier. Saved on every change, restored as photos join the deck. |
 | `file_sizes.json` | `[String: Int64]` | `PHAssetResource.fileSize` cache. |
 | `completed_batches.json` | `[CompletedBatch]` | History tab data (owned by [CompletedBatchStore](PhotoSifter/Services/CompletedBatchStore.swift)). |
 
@@ -111,6 +113,8 @@ iCloud handling: when `AppSettings.cloudDownloadEnabled == false`, both burst an
 Deletes are **deferred and batched**. `SifterViewModel.swipeLeft` only appends to `pendingDeletes`. No `PHPhotoLibrary` call happens until `SifterView.onChange(of: vm.isComplete)` fires `commitDeletes()`. `commitDeletes` re-derives `toDelete` from `group.decisions` (not `pendingDeletes`) so a retry after iOS-prompt cancellation still works.
 
 `DeletionOutcome` (Equatable): `.committed` / `.nothingToDelete` → `LibraryViewModel.markGroupComplete`; `.cancelledByUser` / `.failed` → `saveGroupProgress` so the user can retry. Both `PHPhotosError.userCancelled` and `NSUserCancelledError` map to `.cancelledByUser`.
+
+Choices are saved on every change, not only on Back: `SifterView` writes `group_decisions.json`, `SweepSifterView` writes `pending_flicks.json`. Saves are chained tasks so they land in order.
 
 `markGroupComplete`: removes from in-memory list, writes `flickedIDs`, clears that group's decisions, and **immediately re-persists** `grouped_identifiers.json` so a force-quit during a scan doesn't resurrect the completed group.
 

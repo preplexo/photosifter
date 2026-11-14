@@ -232,3 +232,32 @@ final class GroupingServiceMockedTests: XCTestCase {
         )
     }
 }
+
+/// Which photos a launch scan fetches, by photo access.
+final class LibraryAccessTests: XCTestCase {
+    private let cutoff = Date(timeIntervalSince1970: 1_700_000_000)
+
+    func testFullAfterFull_usesSavedCutoff() {
+        XCTAssertEqual(LibraryAccess.full.scanCutoff(lastScan: .full, savedCutoff: cutoff), cutoff)
+    }
+
+    func testFullAfterLimited_scansWholeLibrary() {
+        XCTAssertNil(LibraryAccess.full.scanCutoff(lastScan: .limited, savedCutoff: cutoff))
+    }
+
+    func testFullWithUnknownLastScan_scansWholeLibrary() {
+        XCTAssertNil(LibraryAccess.full.scanCutoff(lastScan: nil, savedCutoff: cutoff))
+    }
+
+    func testLimited_alwaysScansWholeSelection() {
+        XCTAssertNil(LibraryAccess.limited.scanCutoff(lastScan: .limited, savedCutoff: cutoff))
+        XCTAssertNil(LibraryAccess.limited.scanCutoff(lastScan: .full, savedCutoff: cutoff))
+    }
+
+    func testStatusMapping() {
+        XCTAssertEqual(LibraryAccess(.authorized), .full)
+        XCTAssertEqual(LibraryAccess(.limited), .limited)
+        XCTAssertNil(LibraryAccess(.denied))
+        XCTAssertNil(LibraryAccess(.notDetermined))
+    }
+}

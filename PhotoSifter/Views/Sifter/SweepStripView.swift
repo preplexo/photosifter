@@ -44,6 +44,7 @@ struct SweepStripView: View {
                         HapticManager.shared.playDragTick()
                         onTap(asset)
                     }
+                    .accessibilityIdentifier(StripAccessibility.itemIdentifier(index: idx))
                     .id(asset.localIdentifier)
                     .transition(.scale.combined(with: .opacity))
                 }
@@ -61,6 +62,14 @@ struct SweepStripView: View {
             }
         }
         .onAppear { scrollID = currentAssetID }
+    }
+}
+
+extension StripAccessibility {
+    static let itemIdentifierPrefix = "stripItem_"
+
+    static func itemIdentifier(index: Int) -> String {
+        "\(itemIdentifierPrefix)\(index)"
     }
 }
 

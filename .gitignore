@@ -1,3 +1,4 @@
 build/
 .claude-coord/
 .env
+build-device/

@@ -8,7 +8,7 @@ struct HistoryView: View {
     var body: some View {
         @Bindable var vm = vm
         ZStack {
-            Color.appBackground.ignoresSafeArea()
+            GlassBackdrop()
 
             if vm.completedBatches.isEmpty {
                 emptyState
@@ -32,6 +32,7 @@ struct HistoryView: View {
         }
         .navigationTitle("History")
         .navigationBarTitleDisplayMode(.large)
+        .sideMenuToolbar()
         .navigationDestination(item: $vm.selectedRestoreSession) { session in
             SifterView(group: session.group)
         }
@@ -74,11 +75,7 @@ struct HistoryView: View {
             )
         }
         .padding(16)
-        .background(Color.appCard.opacity(0.3), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 18, style: .continuous)
-                .stroke(Color.appForeground.opacity(0.06), lineWidth: 1)
-        )
+        .appGlassPanel(in: RoundedRectangle(cornerRadius: 18, style: .continuous))
     }
 
     private func statTile(value: String, label: String, color: Color, isLoading: Bool = false) -> some View {
@@ -103,7 +100,7 @@ struct HistoryView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 14)
         .padding(.vertical, 12)
-        .background(Color.appCard, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .background(Color.appForeground.opacity(0.05), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
     }
 
     // MARK: - Revisit section

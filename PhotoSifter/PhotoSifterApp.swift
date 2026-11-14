@@ -84,6 +84,15 @@ struct PhotoSifterApp: App {
     @State private var libraryViewModel = LibraryViewModel()
     @State private var appSettings = AppSettings()
 
+    private static let uiTestingArgument = "UI_TESTING"
+    private static let forceEmptyLibraryArgument = "FORCE_EMPTY_LIBRARY"
+
+    /// UI tests that need an empty library skip the scan, or it would refill the groups.
+    private var forcesEmptyLibrary: Bool {
+        let args = ProcessInfo.processInfo.arguments
+        return args.contains(Self.uiTestingArgument) && args.contains(Self.forceEmptyLibraryArgument)
+    }
+
     init() {
         PostHogBootstrap.start()
     }
@@ -104,7 +113,8 @@ struct PhotoSifterApp: App {
                 .task {
                     SoundManager.warmUp()
                     _ = HapticManager.shared
-                    if libraryViewModel.authStatus == .authorized || libraryViewModel.authStatus == .limited {
+                    if !forcesEmptyLibrary,
+                       libraryViewModel.authStatus == .authorized || libraryViewModel.authStatus == .limited {
                         await libraryViewModel.load()
                     }
                 }
@@ -113,11 +123,7 @@ struct PhotoSifterApp: App {
                 .onChange(of: scenePhase) { _, phase in
                     guard phase == .active else { return }
                     let current = PHPhotoLibrary.authorizationStatus(for: .readWrite)
-                    guard current != libraryViewModel.authStatus else { return }
-                    libraryViewModel.authStatus = current
-                    if current == .authorized || current == .limited {
-                        Task { await libraryViewModel.load() }
-                    }
+                    Task { await libraryViewModel.authorizationChanged(to: current) }
                 }
         }
     }
@@ -132,10 +138,7 @@ struct PhotoSifterApp: App {
     }
 
     private func applyUITestingOverrides() {
-        let args = ProcessInfo.processInfo.arguments
-        guard args.contains("UI_TESTING") else { return }
-
-        if args.contains("FORCE_EMPTY_LIBRARY") {
+        if forcesEmptyLibrary {
             libraryViewModel.groups = []
             libraryViewModel.isScanning = false
         }

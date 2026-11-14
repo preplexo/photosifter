@@ -34,6 +34,74 @@ extension View {
     }
 }
 
+extension View {
+    /// Frosted panel with a faint magenta-to-cyan tint and a light rim, so
+    /// cards read as glass on the `GlassBackdrop` instead of solid black.
+    func appGlassPanel<S: InsettableShape>(in shape: S) -> some View {
+        modifier(GlassPanelModifier(shape: shape))
+    }
+}
+
+/// The fill of `appGlassPanel` alone, for places that take a background
+/// view (list rows, scrims).
+struct GlassPanelFill: View {
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+
+    private enum Tint {
+        static let darkOpacity: Double = 0.16
+        static let lightOpacity: Double = 0.10
+    }
+
+    var body: some View {
+        if reduceTransparency {
+            Color.appCard
+        } else {
+            let opacity = colorScheme == .dark ? Tint.darkOpacity : Tint.lightOpacity
+            Rectangle()
+                .fill(.ultraThinMaterial)
+                .overlay(
+                    LinearGradient(
+                        colors: [Color.appDelete.opacity(opacity), Color.appKeep.opacity(opacity)],
+                        startPoint: .topLeading,
+                        endPoint: .bottomTrailing
+                    )
+                )
+        }
+    }
+}
+
+private enum GlassPanelRim {
+    static let darkTop: Double = 0.18
+    static let darkBottom: Double = 0.04
+    static let lightTop: Double = 0.7
+    static let lightBottom: Double = 0.2
+}
+
+private struct GlassPanelModifier<S: InsettableShape>: ViewModifier {
+    let shape: S
+    @Environment(\.colorScheme) private var colorScheme
+
+    func body(content: Content) -> some View {
+        let isDark = colorScheme == .dark
+        content
+            .background(GlassPanelFill().clipShape(shape))
+            .overlay(
+                shape.strokeBorder(
+                    LinearGradient(
+                        colors: [
+                            Color.white.opacity(isDark ? GlassPanelRim.darkTop : GlassPanelRim.lightTop),
+                            Color.white.opacity(isDark ? GlassPanelRim.darkBottom : GlassPanelRim.lightBottom),
+                        ],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    ),
+                    lineWidth: 1
+                )
+            )
+    }
+}
+
 /// Groups glass shapes so they blend and morph into each other on iOS 26.
 /// A plain container on older systems.
 struct AppGlassGroup<Content: View>: View {

@@ -20,6 +20,7 @@ struct SweepSifterView: View {
 
     @State private var dragProgress: Double = 0
     @State private var throwCommand: ThrowCommand? = nil
+    @State private var pendingFlicksSave: Task<Void, Never>?
 
     private var hasSessionActivity: Bool {
         vm.sessionDeletedCount + vm.sessionKeptCount > 0
@@ -32,6 +33,9 @@ struct SweepSifterView: View {
             if !vm.isApplying {
                 if !vm.isQueueExhausted {
                     mainContent
+                } else if vm.hasPendingDecisions {
+                    pendingContent
+                        .transition(.opacity)
                 } else if libraryVM.isScanning {
                     scanningContent
                         .transition(.opacity)
@@ -58,8 +62,12 @@ struct SweepSifterView: View {
             }
         }
         .task {
+            vm.restoreDecisions(GroupingService.shared.loadPendingFlicks())
             vm.appendGroups(libraryVM.groups)
             preloadUpcomingImages()
+        }
+        .onChange(of: vm.unappliedDecisions) { _, pending in
+            savePendingFlicks(pending)
         }
         // The scan keeps streaming groups into the library while Forever is
         // open; feed them into the deck so it never runs dry mid-scan.
@@ -234,6 +242,28 @@ struct SweepSifterView: View {
         }
     }
 
+    /// Every photo in the deck has a choice, but they are not applied yet
+    /// (the delete prompt was cancelled, or the choices came back after a relaunch).
+    private var pendingContent: some View {
+        StatusPanel(
+            symbol: "tray.full.fill",
+            symbolColor: .appAccent,
+            title: "Ready to apply",
+            message: "\(vm.pendingDeleteCount) to delete · \(vm.pendingKeepCount) to keep"
+        ) {
+            Button { Task { await runApply() } } label: {
+                Label("Apply", systemImage: "checkmark")
+                    .font(.system(.body, design: .rounded, weight: .semibold))
+                    .foregroundStyle(.appForeground)
+                    .padding(.horizontal, 22)
+                    .frame(minHeight: 50)
+                    .appGlass(in: Capsule(style: .continuous))
+            }
+            .buttonStyle(PressScaleButtonStyle(pressedScale: PressScale.card))
+            .accessibilityIdentifier("applyPendingButton")
+        }
+    }
+
     private var finishedContent: some View {
         StatusPanel(
             symbol: "checkmark.seal.fill",
@@ -330,24 +360,15 @@ struct SweepSifterView: View {
                 .zIndex(10)
         } else {
             ZStack {
-                Rectangle()
-                    .fill(.ultraThinMaterial)
+                GlassPanelFill()
                     .ignoresSafeArea()
-                    .overlay(Color.black.opacity(0.35).ignoresSafeArea())
                     .contentShape(Rectangle())
                     .onTapGesture { dismissSummary() }
 
                 summaryView(paintsBackground: false)
                     .frame(maxWidth: 480)
-                    .background(
-                        Color.appCard,
-                        in: RoundedRectangle(cornerRadius: 28, style: .continuous)
-                    )
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 28, style: .continuous)
-                            .stroke(Color.appForeground.opacity(0.06), lineWidth: 1)
-                    )
-                    .shadow(color: .black.opacity(0.35), radius: 24, y: 8)
+                    .appGlassPanel(in: RoundedRectangle(cornerRadius: 28, style: .continuous))
+                    .shadow(color: .black.opacity(0.18), radius: 24, y: 8)
                     .padding(.horizontal, 20)
             }
             .transition(.scaleFade(0.88, reduceMotion: reduceMotion))
@@ -422,17 +443,24 @@ struct SweepSifterView: View {
         }
     }
 
+    // MARK: - Persistence
+
+    /// Chained so writes land in the order the choices were made.
+    private func savePendingFlicks(_ pending: [String: Decision]) {
+        let previous = pendingFlicksSave
+        pendingFlicksSave = Task {
+            await previous?.value
+            await GroupingService.shared.savePendingFlicks(pending)
+        }
+    }
+
     // MARK: - Preloading
 
     private func preloadUpcomingImages() {
         let upcoming = vm.upcomingAssets(count: 3)
         Task(priority: .utility) {
             for asset in upcoming {
-                let id = asset.localIdentifier
-                if imageCache.image(for: id) != nil { continue }
-                if case .loaded(let img) = await PhotoLibraryService.shared.loadDisplayImage(for: asset) {
-                    imageCache.set(img, for: id)
-                }
+                _ = await imageCache.load(asset)
             }
         }
         Task.detached(priority: .background) {
@@ -523,6 +551,12 @@ struct AmbientBackdrop: View {
 
     var body: some View {
         Color.appBackground
+            .overlay {
+                if image == nil {
+                    GlassBackdrop()
+                        .transition(.opacity)
+                }
+            }
             .overlay {
                 if !reduceTransparency, let image {
                     Image(uiImage: image)

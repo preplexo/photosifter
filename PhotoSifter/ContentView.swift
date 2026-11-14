@@ -30,7 +30,7 @@ struct ContentView: View {
 private struct DeniedView: View {
     var body: some View {
         ZStack {
-            Color.appBackground.ignoresSafeArea()
+            GlassBackdrop()
             VStack(spacing: 20) {
                 Image(systemName: "lock.fill")
                     .scaledFont(size: 56)

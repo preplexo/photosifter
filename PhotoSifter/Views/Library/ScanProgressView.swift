@@ -94,7 +94,7 @@ struct ScanProgressView: View {
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 12)
-        .background(Color.appCard, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .appGlassPanel(in: RoundedRectangle(cornerRadius: 16, style: .continuous))
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Checking photos")
         .accessibilityValue(accessibilitySummary)

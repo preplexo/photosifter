@@ -114,6 +114,9 @@ final class LibraryViewModel {
     /// Photos that became visible while a scan was running. They are scanned
     /// as soon as that scan ends.
     private var pendingInsertedIDs: Set<String> = []
+    /// Set when photo access changes while a scan runs. The library is
+    /// reloaded as soon as that scan ends.
+    private var reloadAfterScan = false
 
     init() {
         // Read current status synchronously so ContentView shows the correct
@@ -132,6 +135,26 @@ final class LibraryViewModel {
         if authStatus == .authorized || authStatus == .limited {
             await load()
         }
+    }
+
+    /// Called when the app becomes active with a different photo access than
+    /// before (for example the user picked Full Access in Settings). Reloads
+    /// right away, or after the running scan if there is one.
+    func authorizationChanged(to status: PHAuthorizationStatus) async {
+        guard status != authStatus else { return }
+        authStatus = status
+        guard LibraryAccess(status) != nil else { return }
+        if isScanning {
+            reloadAfterScan = true
+        } else {
+            await load()
+        }
+    }
+
+    private func reloadIfAccessChanged() async {
+        guard reloadAfterScan, !isScanning else { return }
+        reloadAfterScan = false
+        await load()
     }
 
     func load() async {
@@ -190,9 +213,14 @@ final class LibraryViewModel {
         // their old dates, so the cutoff would hide them. Limited selections
         // are small, so scan all of it.
         scanProgress = ScanProgress(phase: .reading)
-        let isLimited = PHPhotoLibrary.authorizationStatus(for: .readWrite) == .limited
-        let cutoff = isLimited ? nil : await groupingService.loadScanCutoff()
+        let access = LibraryAccess(PHPhotoLibrary.authorizationStatus(for: .readWrite)) ?? .limited
+        let cutoff = access.scanCutoff(
+            lastScan: await groupingService.loadScanAccess(),
+            savedCutoff: await groupingService.loadScanCutoff()
+        )
         let fetchSince = cutoff.map { $0.addingTimeInterval(-GroupingService.timeBucketGap) }
+        // A whole-library fetch already covers photos reported as inserted so far.
+        if cutoff == nil { pendingInsertedIDs = [] }
         let assets = await photoService.fetchAllAssets(since: fetchSince)
         elapsed("fetchAllAssets done — \(assets.count) assets, \(knownIDs.count) already known")
         PostHogAppLogger.libraryScanStarted(assetCount: assets.count)
@@ -210,6 +238,7 @@ final class LibraryViewModel {
         isScanning = false
         scanProgress.phase = .finished
         await groupingService.saveScanCutoff(scanStartDate)
+        await groupingService.saveScanAccess(access)
         await groupingService.persistGroups(groups)
         PostHogAppLogger.libraryScanCompleted(
             assetCount: assets.count,
@@ -221,6 +250,7 @@ final class LibraryViewModel {
 
         refreshQuickWins()
         await scanInsertedAssets()
+        await reloadIfAccessChanged()
     }
 
     /// Quick wins fetch runs at utility priority after a scan — doesn't block the grid.
@@ -287,6 +317,7 @@ final class LibraryViewModel {
             await groupingService.persistGroups(groups)
             refreshQuickWins()
         }
+        await reloadIfAccessChanged()
     }
 
     /// True when `date` is within `gap` of any date in `sortedDates`.

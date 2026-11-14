@@ -25,6 +25,7 @@ struct SifterView: View {
 
     @State private var dragProgress: Double = 0
     @State private var throwCommand: ThrowCommand? = nil
+    @State private var progressSave: Task<Void, Never>?
 
     init(group: PhotoGroup, mode: QuickWinMode = .none) {
         _vm = State(initialValue: SifterViewModel(group: group))
@@ -53,8 +54,6 @@ struct SifterView: View {
                 .zIndex(10)
             }
         }
-        .navigationBarBackButtonHidden(true)
-        .interactiveBackSwipe()
         .onDisappear {
             guard vm.hasUnsavedDecisions, !vm.isComplete else { return }
             let group = vm.group
@@ -63,9 +62,7 @@ struct SifterView: View {
         .toolbar(.hidden, for: .tabBar)
         .navigationTitle(navigationTitle)
         .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            backButton
-        }
+        .sideMenuToolbar()
         .onChange(of: vm.isComplete) { _, complete in
             guard complete else { return }
             Task { await runCompletionFlow() }
@@ -90,6 +87,9 @@ struct SifterView: View {
         }
         .onChange(of: vm.currentIndex) { _, _ in
             preloadUpcomingCards()
+        }
+        .onChange(of: vm.group.decisions) { _, _ in
+            saveProgress(vm.group)
         }
         .task {
             await hydrateAndPreload()
@@ -195,26 +195,6 @@ struct SifterView: View {
         )
     }
 
-    // MARK: - Toolbar
-
-    @ToolbarContentBuilder
-    private var backButton: some ToolbarContent {
-        ToolbarItem(placement: .topBarLeading) {
-            Button {
-                handleBackTapped()
-            } label: {
-                HStack(spacing: 4) {
-                    Image(systemName: "chevron.backward")
-                        .font(.system(.body, weight: .semibold))
-                    Text("Back")
-                        .font(.system(.body))
-                }
-                .foregroundStyle(.appForeground)
-            }
-            .accessibilityIdentifier("backButton")
-        }
-    }
-
     /// If there's a next batch, swap the view model in place so the user
     /// stays on the same screen — popping to the library and re-pushing
     /// would briefly reveal the grid behind the summary.
@@ -235,6 +215,7 @@ struct SifterView: View {
     }
 
     private func hydrateAndPreload() async {
+        preloadUpcomingCards()
         // Re-hydrate from disk so the resume point is correct even if
         // in-memory propagation through the navigation binding missed
         // the latest decisions.
@@ -249,17 +230,6 @@ struct SifterView: View {
         if vm.isComplete && !showSummary {
             vm.resetAllDecisions()
             await libraryVM.saveGroupProgress(vm.group)
-        }
-    }
-
-    private func handleBackTapped() {
-        guard vm.hasUnsavedDecisions else {
-            dismiss()
-            return
-        }
-        Task {
-            await libraryVM.saveGroupProgress(vm.group)
-            dismiss()
         }
     }
 
@@ -323,6 +293,16 @@ struct SifterView: View {
         withAnimation(.spring(response: 0.38, dampingFraction: 0.85)) { showSummary = true }
     }
 
+    /// Every choice is saved as it is made, so closing the app mid-batch
+    /// keeps it. Chained so writes land in the order the choices were made.
+    private func saveProgress(_ group: PhotoGroup) {
+        let previous = progressSave
+        progressSave = Task {
+            await previous?.value
+            await libraryVM.saveGroupProgress(group)
+        }
+    }
+
     private func captureCompletedSession() {
         PostHogSDK.shared.capture("sifting_session_completed", properties: [
             "photo_count": vm.group.assets.count,
@@ -335,15 +315,9 @@ struct SifterView: View {
     // MARK: - Preloading
 
     private func preloadUpcomingCards() {
-        let upcoming = vm.upcomingAssets(count: preloadAhead)
-        for asset in upcoming {
-            let id = asset.localIdentifier
-            guard imageCache.image(for: id) == nil else { continue }
-            Task(priority: .utility) {
-                if case .loaded(let img) = await PhotoLibraryService.shared.loadDisplayImage(for: asset) {
-                    imageCache.set(img, for: id)
-                }
-            }
+        let upcoming = [vm.currentAsset].compactMap { $0 } + vm.upcomingAssets(count: preloadAhead)
+        for asset in upcoming where imageCache.image(for: asset.localIdentifier) == nil {
+            Task(priority: .utility) { _ = await imageCache.load(asset) }
         }
         Task.detached(priority: .background) {
             for asset in upcoming {

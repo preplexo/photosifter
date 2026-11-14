@@ -4,18 +4,29 @@ final class SifterFlowUITests: PhotoSifterUITestCase {
 
     // MARK: - Helpers
 
+    private var photoCard: XCUIElement {
+        app.descendants(matching: .any)["photoCard"].firstMatch
+    }
+
     /// Navigate to the first available sifter session, or skip if none.
     private func openFirstSifterSession() throws {
         launchAuthorized()
 
-        let firstRow = app.cells.firstMatch
+        let menu = app.buttons["menuButton"]
+        guard menu.waitForExistence(timeout: 30) else {
+            throw XCTSkip("Menu button not found.")
+        }
+        menu.tap()
+        app.buttons["menuItem_memories"].tap()
+
+        let firstRow = app.descendants(matching: .any)
+            .matching(NSPredicate(format: "identifier BEGINSWITH %@", "groupRow_")).firstMatch
         guard firstRow.waitForExistence(timeout: 30) else {
             throw XCTSkip("No photo groups found on this device — run on a simulator with near-duplicate photos.")
         }
         firstRow.tap()
 
-        let card = app.otherElements["photoCard"]
-        guard card.waitForExistence(timeout: 5) else {
+        guard photoCard.waitForExistence(timeout: 5) else {
             throw XCTSkip("Sifter card did not appear.")
         }
     }
@@ -25,7 +36,7 @@ final class SifterFlowUITests: PhotoSifterUITestCase {
     func testSifterScreen_photoCardAppears() throws {
         try openFirstSifterSession()
 
-        let card = app.otherElements["photoCard"]
+        let card = photoCard
         XCTAssertTrue(card.exists)
         XCTAssertTrue(card.isHittable)
     }
@@ -43,7 +54,7 @@ final class SifterFlowUITests: PhotoSifterUITestCase {
     func testSwipeRight_advancesCard() throws {
         try openFirstSifterSession()
 
-        let card = app.otherElements["photoCard"]
+        let card = photoCard
         let initialNavTitle = app.navigationBars.staticTexts.firstMatch.label
 
         card.swipeRight()
@@ -62,7 +73,7 @@ final class SifterFlowUITests: PhotoSifterUITestCase {
     func testSwipeLeft_advancesCard() throws {
         try openFirstSifterSession()
 
-        let card = app.otherElements["photoCard"]
+        let card = photoCard
         let initialNavTitle = app.navigationBars.staticTexts.firstMatch.label
 
         card.swipeLeft()
@@ -84,18 +95,18 @@ final class SifterFlowUITests: PhotoSifterUITestCase {
         }
         firstRow.tap()
 
-        let card = app.otherElements["photoCard"]
+        let card = photoCard
         guard card.waitForExistence(timeout: 5) else {
             throw XCTSkip("Card did not appear.")
         }
 
         // Swipe through all cards
         var swiped = 0
-        while app.otherElements["photoCard"].exists && swiped < 50 {
-            app.otherElements["photoCard"].swipeRight()
+        while photoCard.exists && swiped < 50 {
+            photoCard.swipeRight()
             swiped += 1
             // Small delay for animation
-            _ = app.otherElements["photoCard"].waitForExistence(timeout: 1)
+            _ = photoCard.waitForExistence(timeout: 1)
         }
 
         // Summary sheet should appear
@@ -116,14 +127,14 @@ final class SifterFlowUITests: PhotoSifterUITestCase {
         guard firstRow.waitForExistence(timeout: 30) else { throw XCTSkip("No groups.") }
         firstRow.tap()
 
-        let card = app.otherElements["photoCard"]
+        let card = photoCard
         guard card.waitForExistence(timeout: 5) else { throw XCTSkip("Card did not appear.") }
 
         var swiped = 0
-        while app.otherElements["photoCard"].exists && swiped < 50 {
-            app.otherElements["photoCard"].swipeRight()
+        while photoCard.exists && swiped < 50 {
+            photoCard.swipeRight()
             swiped += 1
-            _ = app.otherElements["photoCard"].waitForExistence(timeout: 1)
+            _ = photoCard.waitForExistence(timeout: 1)
         }
 
         let continueButton = app.buttons["continueSiftingButton"]
@@ -136,16 +147,69 @@ final class SifterFlowUITests: PhotoSifterUITestCase {
         XCTAssertTrue(sifterOrLibrary.waitForExistence(timeout: 3))
     }
 
-    // MARK: - Back navigation
+    // MARK: - Leaving the sifter
 
-    func testBackNavigation_returnsToLibrary() throws {
+    /// There is no back button: the side menu is the way out of a pushed page.
+    func testSideMenu_leavesSifterForFlick() throws {
         try openFirstSifterSession()
 
-        app.navigationBars.buttons.firstMatch.tap()
+        XCTAssertFalse(app.buttons["backButton"].exists, "Pages show the burger, not a back button")
+        app.buttons["menuButton"].tap()
+        XCTAssertTrue(app.descendants(matching: .any)["sideMenu"].firstMatch.waitForExistence(timeout: 3),
+                      "Burger should open the side menu")
 
-        // Library has an empty nav title — just verify we're back on a nav bar
-        XCTAssertTrue(app.navigationBars.firstMatch.waitForExistence(timeout: 3),
-                      "Should return to library navigation after tapping back")
+        app.buttons["menuItem_flick"].tap()
+
+        XCTAssertTrue(app.buttons["menuButton"].waitForExistence(timeout: 3),
+                      "Should land on Flick with the burger in place")
+        let closed = expectation(for: NSPredicate(format: "hittable == false"),
+                                 evaluatedWith: app.descendants(matching: .any)["sideMenu"].firstMatch)
+        wait(for: [closed], timeout: 3)
+    }
+
+    // MARK: - Strip taps
+
+    func testPhotoStrip_tapOnMiddleThumbnail_jumpsToIt() throws {
+        launchAuthorized()
+        let card = app.descendants(matching: .any)["photoCard"].firstMatch
+        guard card.waitForExistence(timeout: 60) else {
+            throw XCTSkip("Flick card did not appear.")
+        }
+        try tapStripItemAndExpectJump(index: StripTap.middleIndex)
+    }
+
+    func testVideoStrip_tapOnMiddleThumbnail_jumpsToIt() throws {
+        launchAuthorized()
+        let menu = app.buttons["menuButton"]
+        guard menu.waitForExistence(timeout: 30) else {
+            throw XCTSkip("Menu button not found.")
+        }
+        menu.tap()
+        let videos = app.buttons["menuItem_videos"]
+        guard videos.waitForExistence(timeout: 5) else {
+            throw XCTSkip("Videos menu item not found.")
+        }
+        videos.tap()
+        try tapStripItemAndExpectJump(index: StripTap.middleIndex)
+    }
+
+    private enum StripTap {
+        static let identifierPrefix = "stripItem_"
+        static let middleIndex = 1
+    }
+
+    private func tapStripItemAndExpectJump(index: Int) throws {
+        let item = app.descendants(matching: .any)["\(StripTap.identifierPrefix)\(index)"].firstMatch
+        guard item.waitForExistence(timeout: 30) else {
+            throw XCTSkip("The strip has fewer than \(index + 1) items.")
+        }
+        item.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        let expected = NSPredicate(format: "label BEGINSWITH %@", "\(index + 1) of ")
+        let title = app.navigationBars.descendants(matching: .any).matching(expected).firstMatch
+        XCTAssertTrue(
+            title.waitForExistence(timeout: 3),
+            "Tapping strip item \(index) should make it the current card"
+        )
     }
 
     // MARK: - Quick Win mode buttons
@@ -167,7 +231,7 @@ final class SifterFlowUITests: PhotoSifterUITestCase {
             throw XCTSkip("No screenshots found on this simulator — skipping Quick Win UI test.")
         }
 
-        let card = app.otherElements["photoCard"]
+        let card = photoCard
         guard card.waitForExistence(timeout: 5) else {
             throw XCTSkip("Sifter card did not appear.")
         }
@@ -192,7 +256,7 @@ final class SifterFlowUITests: PhotoSifterUITestCase {
             throw XCTSkip("No exact duplicates found on this simulator — skipping Quick Win UI test.")
         }
 
-        let card = app.otherElements["photoCard"]
+        let card = photoCard
         guard card.waitForExistence(timeout: 5) else {
             throw XCTSkip("Sifter card did not appear.")
         }

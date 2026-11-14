@@ -28,6 +28,10 @@ final class SweepSifterViewModel {
     private var knownGroupIDs: Set<UUID>
 
     private var skippedIDs: Set<String> = []
+    /// Saved choices from an earlier launch for photos not in the queue yet.
+    /// Each one moves into `decisions` when its photo joins the queue.
+    private var restoredDecisions: [String: Decision] = [:]
+    private var didRestoreDecisions = false
     /// Per-action undo log. `decision == nil` denotes a skip; otherwise a keep/delete.
     /// Skip entries let `undo()` walk the cursor back to a skipped photo instead of
     /// landing on whatever undecided slot got advanced to.
@@ -48,6 +52,22 @@ final class SweepSifterViewModel {
         self.knownGroupIDs = Set(groups.map(\.id))
     }
 
+    /// Choices that are not applied yet, including restored ones whose photos
+    /// have not joined the queue. This is what gets saved to disk.
+    var unappliedDecisions: [String: Decision] {
+        restoredDecisions.merging(decisions) { _, current in current }
+    }
+
+    /// Brings back choices saved before the app was closed. Photos already in
+    /// the queue get their choice now, the rest when they join.
+    func restoreDecisions(_ saved: [String: Decision]) {
+        guard !didRestoreDecisions else { return }
+        didRestoreDecisions = true
+        restoredDecisions = saved
+        claimRestoredDecisions(for: queue)
+        skipDecidedAtCursor()
+    }
+
     /// Appends groups the scan found after the session started. Groups already
     /// seen and photos already in the queue are ignored. When the queue was
     /// used up, the cursor lands on the first new photo.
@@ -62,11 +82,26 @@ final class SweepSifterViewModel {
                 queue.append(asset)
                 groupIDByAsset[asset.localIdentifier] = group.id
             }
+            claimRestoredDecisions(for: fresh)
             added = true
         }
         guard added else { return }
-        // A finished queue has currentIndex == old count, which is now the first
-        // new photo. Move past any decided ones, like a normal advance would.
+        skipDecidedAtCursor()
+    }
+
+    private func claimRestoredDecisions(for assets: [PHAsset]) {
+        guard !restoredDecisions.isEmpty else { return }
+        for asset in assets {
+            let id = asset.localIdentifier
+            if let saved = restoredDecisions.removeValue(forKey: id), decisions[id] == nil {
+                decisions[id] = saved
+            }
+        }
+    }
+
+    /// A finished queue has currentIndex == old count, which is now the first
+    /// new photo. Move past any decided ones, like a normal advance would.
+    private func skipDecidedAtCursor() {
         while currentIndex < queue.count && decisions[queue[currentIndex].localIdentifier] != nil {
             currentIndex += 1
         }

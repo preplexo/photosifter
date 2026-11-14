@@ -52,10 +52,6 @@ struct HistoryRowView: View {
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 12)
-        .background(Color.appCard.opacity(0.3), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .stroke(Color.appForeground.opacity(0.05), lineWidth: 1)
-        )
+        .appGlassPanel(in: RoundedRectangle(cornerRadius: 12, style: .continuous))
     }
 }

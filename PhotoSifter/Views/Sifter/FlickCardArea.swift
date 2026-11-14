@@ -4,8 +4,25 @@ import Photos
 /// Reference-type image cache shared between SifterView/SweepSifterView and their cards.
 /// Being a class means writes don't trigger SwiftUI view re-evaluations, so preloading
 /// a new image won't interrupt an in-progress drag gesture.
+@MainActor
 final class ImagePreloadCache {
     private let store = NSCache<NSString, UIImage>()
+    private var inFlight: [String: Task<FullImageResult, Never>] = [:]
+
+    /// Returns the cached image, joins a load already running for the same
+    /// photo, or starts one. The preloader and the visible card share one
+    /// decode instead of decoding the same photo twice.
+    func load(_ asset: PHAsset) async -> FullImageResult {
+        let id = asset.localIdentifier
+        if let cached = image(for: id) { return .loaded(cached) }
+        if let running = inFlight[id] { return await running.value }
+        let task = Task { await PhotoLibraryService.shared.loadDisplayImage(for: asset) }
+        inFlight[id] = task
+        let result = await task.value
+        if inFlight[id] == task { inFlight[id] = nil }
+        if case .loaded(let image) = result { set(image, for: id) }
+        return result
+    }
 
     func image(for id: String) -> UIImage? {
         store.object(forKey: id as NSString)
@@ -21,6 +38,7 @@ final class ImagePreloadCache {
 
     func removeAll() {
         store.removeAllObjects()
+        inFlight = [:]
     }
 }
 
@@ -86,6 +104,7 @@ struct FlickCardArea<Strip: View, PrimaryActions: View, BottomBar: View>: View {
                             SwipeCardView(
                                 asset: next,
                                 preloadedImage: imageCache.image(for: next.localIdentifier),
+                                imageCache: imageCache,
                                 onSwipeRight: {},
                                 onSwipeLeft: {},
                                 scale: behindCardScale
@@ -104,6 +123,7 @@ struct FlickCardArea<Strip: View, PrimaryActions: View, BottomBar: View>: View {
                         SwipeCardView(
                             asset: asset,
                             preloadedImage: imageCache.image(for: asset.localIdentifier),
+                            imageCache: imageCache,
                             onSwipeRight: {
                                 isTopCardThrown = false
                                 recordHintSwipe()

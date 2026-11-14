@@ -9,14 +9,14 @@ struct MemoriesView: View {
     @Environment(\.displayScale) private var displayScale
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var selectedGroup: PhotoGroup?
+    @Environment(AppNavigator.self) private var navigator
 
     /// Cap the prefetch window so we don't warm thousands of thumbnails at once.
     private static let prefetchGroupCap = 30
 
     var body: some View {
         ZStack {
-            Color.appBackground.ignoresSafeArea()
+            GlassBackdrop()
 
             if !vm.groups.isEmpty {
                 grid
@@ -29,9 +29,7 @@ struct MemoriesView: View {
         }
         .navigationTitle("Memories")
         .navigationBarTitleDisplayMode(.large)
-        .navigationDestination(item: $selectedGroup) { group in
-            SifterView(group: group)
-        }
+        .sideMenuToolbar()
     }
 
     private var grid: some View {
@@ -51,7 +49,7 @@ struct MemoriesView: View {
                                 "photo_count": group.assets.count
                             ])
                             HapticManager.shared.playNavigate()
-                            selectedGroup = group
+                            navigator.push(.group(group))
                         }
                         .accessibilityIdentifier("groupRow_\(group.id)")
                         .transition(.asymmetric(
@@ -142,7 +140,7 @@ struct MemoryCardView: View {
             .padding(.horizontal, 10)
             .padding(.vertical, 10)
         }
-        .background(Color.appCard, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .appGlassPanel(in: RoundedRectangle(cornerRadius: 16, style: .continuous))
         .task { await loadThumbnails() }
     }
 
@@ -179,7 +177,7 @@ struct MemoryCardView: View {
                             .resizable()
                             .scaledToFill()
                     } else {
-                        Color.appBackground
+                        Color.appForeground.opacity(0.06)
                     }
                 }
                 .frame(width: geo.size.width, height: frontHeight)
