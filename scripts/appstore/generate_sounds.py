@@ -52,7 +52,7 @@ def finish(samples, peak=PEAK):
 
 SOUNDS = {
     "keep": finish(pop(0.30, 430, 880, 0.022, 0.055)),
-    "delete": finish(pop(0.36, 330, 130, 0.045, 0.085)),
+    "delete": finish(sequence(0.34, [(0, pop(0.14, 392, 523.25, 0.018, 0.04)), (0.075, pop(0.26, 587.33, 783.99, 0.02, 0.06))])),
     "skip": finish(pop(0.20, 760, 1180, 0.016, 0.035), PEAK * 0.55),
     "undo": finish(sequence(0.32, [(0, pop(0.12, 900, 740, 0.02, 0.03)), (0.085, pop(0.2, 700, 520, 0.02, 0.045))]), PEAK * 0.8),
     "finish": finish(sequence(1.9, [(0, marimba(1.2, 523.25, 0.32)), (0.11, marimba(1.2, 659.25, 0.32)), (0.22, marimba(1.2, 783.99, 0.34)), (0.36, marimba(1.5, 1046.5, 0.42))])),
