@@ -19,7 +19,7 @@ Ten shots of the same sunset? Flick right to keep the best one, flick left to de
 
 ## Keywords (100)
 
-duplicate,similar,storage,cleanup,delete,organize,screenshots,camera roll,swipe,compress,video,free up
+duplicate,similar,storage,cleanup,delete,organize,screenshots,camera roll,swipe,compress,video,space
 
 ## Description (4000)
 
