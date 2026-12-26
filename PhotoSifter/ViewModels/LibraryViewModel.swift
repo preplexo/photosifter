@@ -615,7 +615,6 @@ final class LibraryViewModel {
             ])
             selectedDuplicateSession = DuplicateSession(groups: groups)
         }
-        HapticManager.shared.playNavigate()
     }
 
     /// Commit the result of a Sweep `Apply`, fanned out per source group.

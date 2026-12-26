@@ -40,6 +40,7 @@ final class SoundManager: @unchecked Sendable {
     }
 
     private func play(_ sound: BundledSound) {
+        guard AppSettings.isSoundEnabled else { return }
         playbackQueue.async { [players] in
             guard let player = players[sound] else {
                 AudioServicesPlaySystemSound(sound.fallbackSystemSound)
@@ -71,8 +72,11 @@ final class SoundManager: @unchecked Sendable {
     }
 
     func playFailure() {
-        AudioServicesPlaySystemSound(1519)
+        guard AppSettings.isHapticsEnabled else { return }
+        AudioServicesPlaySystemSound(Self.failureVibration)
     }
+
+    private static let failureVibration: SystemSoundID = 1519
 
     func playSkip() {
         play(.skip)

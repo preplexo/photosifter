@@ -341,16 +341,16 @@ struct VideoItem: Identifiable, Hashable {
 }
 
 enum VideoFormat {
+    private static let secondsPerHour = 3600.0
+
     static func bytes(_ bytes: Int64) -> String {
-        ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)
+        bytes.formatted(.byteCount(style: .file))
     }
 
     static func duration(_ seconds: Double) -> String {
-        let total = Int(seconds.rounded())
-        let (hours, minutes, secs) = (total / 3600, (total % 3600) / 60, total % 60)
-        return hours > 0
-            ? String(format: "%d:%02d:%02d", hours, minutes, secs)
-            : String(format: "%d:%02d", minutes, secs)
+        let whole = max(0, seconds.rounded())
+        let pattern: Duration.TimeFormatStyle.Pattern = whole >= secondsPerHour ? .hourMinuteSecond : .minuteSecond
+        return Duration.seconds(Int64(whole)).formatted(.time(pattern: pattern))
     }
 
     static func resolution(_ size: CGSize) -> String {

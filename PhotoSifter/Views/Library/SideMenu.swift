@@ -151,7 +151,6 @@ private struct SideMenuButton: View {
 
     var body: some View {
         Button {
-            HapticManager.shared.playNavigate()
             navigator.isMenuOpen = true
         } label: {
             label
@@ -237,7 +236,6 @@ struct SideMenuContainer<Content: View, Drawer: View>: View {
                 onEnded: { translation, velocity in
                     let open = translation > width * SideMenuMetrics.commitFraction
                         || velocity > SideMenuMetrics.flingVelocity
-                    if open { HapticManager.shared.playNavigate() }
                     settle(open: open)
                 }
             )
@@ -484,11 +482,11 @@ struct SideMenuView: View {
     private func detail(for destination: MenuDestination) -> String? {
         switch destination {
         case .memories:
-            return library.groups.isEmpty ? nil : String(localized: "\(library.groups.count) groups")
+            return library.groups.isEmpty ? nil : String.inflected("^[\(library.groups.count) group](inflect: true)")
         case .screenshots:
-            return String(localized: "\(library.quickWinPhotoCount(.screenshots)) photos")
+            return String.inflected("^[\(library.quickWinPhotoCount(.screenshots)) photo](inflect: true)")
         case .duplicates:
-            return String(localized: "\(library.quickWinPhotoCount(.duplicates)) photos")
+            return String.inflected("^[\(library.quickWinPhotoCount(.duplicates)) photo](inflect: true)")
         case .flick, .videos, .history, .settings:
             return nil
         }

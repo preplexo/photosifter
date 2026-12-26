@@ -40,7 +40,7 @@ struct CoverageBarView: View {
             legendLayout {
                 legendDot(color: .appKeep, label: "Kept")
                 legendDot(color: .appDelete, label: "Deleted")
-                legendDot(color: .appTextSecondary.opacity(0.45), label: "Unflicked")
+                legendDot(color: .appTextSecondary.opacity(0.45), label: "To Review")
             }
         }
     }

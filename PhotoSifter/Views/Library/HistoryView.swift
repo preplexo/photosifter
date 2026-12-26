@@ -47,22 +47,22 @@ struct HistoryView: View {
                 count: dynamicTypeSize.isAccessibilitySize ? 1 : 2
             ), spacing: 10) {
                 statTile(
-                    value: "\(vm.totalKeptCount)",
+                    value: vm.totalKeptCount.formatted(),
                     label: "Kept",
                     color: .appKeep
                 )
                 statTile(
-                    value: "\(vm.totalDeletedCount)",
+                    value: vm.totalDeletedCount.formatted(),
                     label: "Deleted",
                     color: .appDelete
                 )
                 statTile(
-                    value: ByteCountFormatter.string(fromByteCount: vm.unflickedBytes, countStyle: .file),
-                    label: "Unflicked",
+                    value: vm.unflickedBytes.formatted(.byteCount(style: .file)),
+                    label: "To Review",
                     color: .appForeground
                 )
                 statTile(
-                    value: ByteCountFormatter.string(fromByteCount: vm.totalSavedBytes, countStyle: .file),
+                    value: vm.totalSavedBytes.formatted(.byteCount(style: .file)),
                     label: "Saved",
                     color: .appAccent
                 )
@@ -70,7 +70,7 @@ struct HistoryView: View {
 
             if vm.totalCompressedCount > 0 {
                 statTile(
-                    value: "\(vm.totalCompressedCount)",
+                    value: vm.totalCompressedCount.formatted(),
                     label: "Videos compressed",
                     color: .appAccent
                 )
@@ -110,6 +110,7 @@ struct HistoryView: View {
         .padding(.horizontal, 14)
         .padding(.vertical, 12)
         .background(Color.appForeground.opacity(0.05), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .accessibilityElement(children: .combine)
     }
 
     // MARK: - Revisit section
@@ -124,7 +125,6 @@ struct HistoryView: View {
                 ForEach(vm.revisitableBatches) { batch in
                     CompletedBatchCardView(batch: batch)
                         .cardButton(hint: String(localized: "Re-flicks the kept photos")) {
-                            HapticManager.shared.playNavigate()
                             Task {
                                 if await vm.restoreBatch(batch) != nil {
                                     PostHogSDK.shared.capture("revisit_started", properties: [
@@ -170,20 +170,11 @@ struct HistoryView: View {
     // MARK: - Empty
 
     private var emptyState: some View {
-        VStack(spacing: 16) {
-            Image(systemName: "clock.arrow.circlepath")
-                .scaledFont(size: 56)
-                .foregroundStyle(.appTextSecondary)
-
-            Text("No history yet")
-                .scaledFont(size: 24, weight: .bold, design: .rounded)
-                .foregroundStyle(.appForeground)
-
-            Text("Completed sifting sessions will appear here.")
-                .font(.system(.subheadline, design: .rounded))
-                .foregroundStyle(.appTextSecondary)
-                .multilineTextAlignment(.center)
-        }
-        .padding(32)
+        ContentUnavailableView(
+            "No History Yet",
+            systemImage: "clock.arrow.circlepath",
+            description: Text("Groups you finish flicking show up here.")
+        )
+        .fontDesign(.rounded)
     }
 }

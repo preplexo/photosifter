@@ -7,16 +7,22 @@ struct VideoTrimBar: View {
     @Binding var start: Double
     @Binding var end: Double
     let duration: Double
-    let thumbnails: [UIImage]
+    /// Width over height of the video as shown, so each frame keeps its shape.
+    let aspectRatio: CGFloat
+    let thumbnails: [UIImage?]
     let playhead: Double
     let onScrub: (Double) -> Void
+    let onThumbnailCountChange: (Int) -> Void
 
     static let minimumLength = 1.0
     private static let handleWidth: CGFloat = 20
+    private static let handleHitOutset: CGFloat = 12
     private static let barHeight: CGFloat = 56
     private static let cornerRadius: CGFloat = 10
+    private static let stripCornerRadius: CGFloat = 4
     private static let accessibilityStep = 1.0
     private static let playheadWidth: CGFloat = 3
+    private static let thumbnailFade = Animation.easeOut(duration: 0.2)
 
     @State private var startDragOrigin: Double?
     @State private var endDragOrigin: Double?
@@ -29,25 +35,29 @@ struct VideoTrimBar: View {
                 let endX = CGFloat(end / safeDuration) * track
 
                 ZStack(alignment: .leading) {
-                    filmstrip
-                        .frame(width: track, height: Self.barHeight)
-                        .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
-                        .contentShape(Rectangle())
-                        .gesture(
-                            DragGesture(minimumDistance: 0).onChanged { value in
-                                let time = Double(value.location.x / track) * safeDuration
-                                onScrub(min(max(start, time), end))
-                            }
-                        )
-                        .offset(x: Self.handleWidth)
-                        .accessibilityHidden(true)
+                    ZStack(alignment: .leading) {
+                        filmstrip(track: track)
+                            .frame(width: track, height: Self.barHeight)
+                            .contentShape(Rectangle())
+                            .gesture(
+                                DragGesture(minimumDistance: 0).onChanged { value in
+                                    let time = Double(value.location.x / track) * safeDuration
+                                    onScrub(min(max(start, time), end))
+                                }
+                            )
+                            .accessibilityHidden(true)
 
-                    Color.appBackground.opacity(0.7)
-                        .frame(width: startX, height: Self.barHeight)
-                        .offset(x: Self.handleWidth)
-                    Color.appBackground.opacity(0.7)
-                        .frame(width: max(0, track - endX), height: Self.barHeight)
-                        .offset(x: Self.handleWidth + endX)
+                        Color.appBackground.opacity(0.7)
+                            .frame(width: startX, height: Self.barHeight)
+                            .allowsHitTesting(false)
+                        Color.appBackground.opacity(0.7)
+                            .frame(width: max(0, track - endX), height: Self.barHeight)
+                            .offset(x: endX)
+                            .allowsHitTesting(false)
+                    }
+                    .frame(width: track, height: Self.barHeight, alignment: .leading)
+                    .clipShape(RoundedRectangle(cornerRadius: Self.stripCornerRadius, style: .continuous))
+                    .offset(x: Self.handleWidth)
 
                     Capsule()
                         .fill(Color.white)
@@ -63,7 +73,7 @@ struct VideoTrimBar: View {
                         .offset(x: startX)
                         .allowsHitTesting(false)
 
-                    handle(systemImage: "chevron.compact.left")
+                    handle(systemImage: "chevron.compact.left", leading: true)
                         .offset(x: startX)
                         .gesture(drag(origin: $startDragOrigin, current: start, track: track, apply: setStart))
                         .accessibilityLabel(String(localized: "Trim start"))
@@ -72,7 +82,7 @@ struct VideoTrimBar: View {
                             setStart(start + (direction == .increment ? Self.accessibilityStep : -Self.accessibilityStep))
                         }
 
-                    handle(systemImage: "chevron.compact.right")
+                    handle(systemImage: "chevron.compact.right", leading: false)
                         .offset(x: endX + Self.handleWidth)
                         .gesture(drag(origin: $endDragOrigin, current: end, track: track, apply: setEnd))
                         .accessibilityLabel(String(localized: "Trim end"))
@@ -82,7 +92,8 @@ struct VideoTrimBar: View {
                         }
                 }
                 .frame(width: geo.size.width, alignment: .leading)
-                .clipShape(RoundedRectangle(cornerRadius: Self.cornerRadius, style: .continuous))
+                .onAppear { onThumbnailCountChange(thumbnailCount(track: track)) }
+                .onChange(of: thumbnailCount(track: track)) { _, count in onThumbnailCountChange(count) }
             }
             .frame(height: Self.barHeight)
 
@@ -109,31 +120,52 @@ struct VideoTrimBar: View {
 
     private var minimumLength: Double { min(Self.minimumLength, duration) }
 
-    private var filmstrip: some View {
+    /// As many frames as fit the strip at the video's own shape.
+    private func thumbnailCount(track: CGFloat) -> Int {
+        let frameWidth = Self.barHeight * max(0.1, aspectRatio)
+        return max(1, Int((track / frameWidth).rounded(.up)))
+    }
+
+    private func filmstrip(track: CGFloat) -> some View {
         HStack(spacing: 0) {
             if thumbnails.isEmpty {
                 Color.appCard
             } else {
                 ForEach(thumbnails.indices, id: \.self) { index in
-                    Color.clear
-                        .overlay {
-                            Image(uiImage: thumbnails[index])
+                    ZStack {
+                        Color.appCard
+                        if let image = thumbnails[index] {
+                            Image(uiImage: image)
                                 .resizable()
                                 .scaledToFill()
+                                .transition(.opacity)
                         }
-                        .clipped()
+                    }
+                    .frame(width: track / CGFloat(thumbnails.count), height: Self.barHeight)
+                    .clipped()
+                    .animation(Self.thumbnailFade, value: thumbnails[index] != nil)
                 }
             }
         }
     }
 
-    private func handle(systemImage: String) -> some View {
-        Image(systemName: systemImage)
+    private func handle(systemImage: String, leading: Bool) -> some View {
+        let radius = Self.cornerRadius
+        return Image(systemName: systemImage)
             .font(.system(.body, weight: .bold))
             .foregroundStyle(.appOnKeep)
             .frame(width: Self.handleWidth, height: Self.barHeight)
-            .background(Color.appKeep)
-            .contentShape(Rectangle().inset(by: -12))
+            .background(
+                UnevenRoundedRectangle(
+                    topLeadingRadius: leading ? radius : 0,
+                    bottomLeadingRadius: leading ? radius : 0,
+                    bottomTrailingRadius: leading ? 0 : radius,
+                    topTrailingRadius: leading ? 0 : radius,
+                    style: .continuous
+                )
+                .fill(Color.appKeep)
+            )
+            .contentShape(Rectangle().inset(by: -Self.handleHitOutset))
     }
 
     private func drag(
@@ -152,12 +184,24 @@ struct VideoTrimBar: View {
     }
 
     private func setStart(_ value: Double) {
-        start = min(max(0, value), end - minimumLength)
+        let limit = max(0, end - minimumLength)
+        let wasAtLimit = start <= 0 || start >= limit
+        start = min(max(0, value), limit)
+        bumpIfNewlyAtLimit(was: wasAtLimit, now: start <= 0 || start >= limit)
         onScrub(start)
     }
 
     private func setEnd(_ value: Double) {
-        end = max(min(duration, value), start + minimumLength)
+        let limit = min(duration, start + minimumLength)
+        let wasAtLimit = end >= duration || end <= limit
+        end = max(min(duration, value), limit)
+        bumpIfNewlyAtLimit(was: wasAtLimit, now: end >= duration || end <= limit)
         onScrub(end)
+    }
+
+    /// One light bump when a handle reaches an end or the shortest length,
+    /// not one per drag event while it stays there.
+    private func bumpIfNewlyAtLimit(was: Bool, now: Bool) {
+        if now, !was { HapticManager.shared.playNavigate() }
     }
 }

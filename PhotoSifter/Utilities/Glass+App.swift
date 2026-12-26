@@ -45,19 +45,15 @@ extension View {
 /// The fill of `appGlassPanel` alone, for places that take a background
 /// view (list rows, scrims).
 struct GlassPanelFill: View {
-    @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
-    private enum Tint {
-        static let darkOpacity: Double = 0.16
-        static let lightOpacity: Double = 0.10
-    }
+    private static let tintOpacity: Double = 0.16
 
     var body: some View {
         if reduceTransparency {
             Color.appCard
         } else {
-            let opacity = colorScheme == .dark ? Tint.darkOpacity : Tint.lightOpacity
+            let opacity = Self.tintOpacity
             Rectangle()
                 .fill(.ultraThinMaterial)
                 .overlay(
@@ -72,26 +68,22 @@ struct GlassPanelFill: View {
 }
 
 private enum GlassPanelRim {
-    static let darkTop: Double = 0.18
-    static let darkBottom: Double = 0.04
-    static let lightTop: Double = 0.7
-    static let lightBottom: Double = 0.2
+    static let top: Double = 0.18
+    static let bottom: Double = 0.04
 }
 
 private struct GlassPanelModifier<S: InsettableShape>: ViewModifier {
     let shape: S
-    @Environment(\.colorScheme) private var colorScheme
 
     func body(content: Content) -> some View {
-        let isDark = colorScheme == .dark
         content
             .background(GlassPanelFill().clipShape(shape))
             .overlay(
                 shape.strokeBorder(
                     LinearGradient(
                         colors: [
-                            Color.white.opacity(isDark ? GlassPanelRim.darkTop : GlassPanelRim.lightTop),
-                            Color.white.opacity(isDark ? GlassPanelRim.darkBottom : GlassPanelRim.lightBottom),
+                            Color.white.opacity(GlassPanelRim.top),
+                            Color.white.opacity(GlassPanelRim.bottom),
                         ],
                         startPoint: .top,
                         endPoint: .bottom

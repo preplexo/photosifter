@@ -70,7 +70,11 @@ struct FlickCardArea<Strip: View, PrimaryActions: View, BottomBar: View>: View {
     /// What a left flick means on this screen. Defaults to delete.
     var leftTint: Color = .appDelete
     var leftBadgeLabel: String? = nil
+    var rightBadgeLabel: String? = nil
     var isLeftEnabled = true
+    /// Bump to put a thrown top card back at rest, when its swipe was
+    /// cancelled (for example in the delete-all confirmation).
+    var cardResetToken: Int = 0
     /// Drawn over the top card's photo (the video player).
     var topCardContent: AnyView? = nil
     @ViewBuilder let strip: () -> Strip
@@ -86,7 +90,7 @@ struct FlickCardArea<Strip: View, PrimaryActions: View, BottomBar: View>: View {
     @State private var exitOffset: CGSize = .zero
     @State private var exitSpeed: CGFloat = 0
     @State private var settledCardID: String?
-    @State private var cardAppearWobble: Double = 1.875
+    @State private var cardAppearWobble: Double = CardWobble.start
     @AppStorage(SwipeHintView.storageKey) private var hintSwipeCount: Int = 0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -160,12 +164,13 @@ struct FlickCardArea<Strip: View, PrimaryActions: View, BottomBar: View>: View {
                             commitsImmediately: true,
                             scale: topCardScale(for: asset),
                             throwCommand: throwCommand,
+                            rightBadgeLabel: rightBadgeLabel,
                             leftBadgeLabel: leftBadgeLabel,
                             leftTint: leftTint,
                             isLeftEnabled: isLeftEnabled,
                             content: topCardContent
                         )
-                        .id(asset.localIdentifier)
+                        .id(TopCardID(assetID: asset.localIdentifier, reset: cardResetToken))
                         .zIndex(thrownCardID == asset.localIdentifier ? 2 : 1)
                         .transition(topCardTransition)
                         .rotationEffect(.degrees(reduceMotion ? 0 : cardAppearWobble))
@@ -174,7 +179,7 @@ struct FlickCardArea<Strip: View, PrimaryActions: View, BottomBar: View>: View {
                             guard cardAppearWobble != 0 else { return }
                             Task {
                                 try? await Task.sleep(for: .milliseconds(120))
-                                withAnimation(.spring(duration: 0.9, bounce: 0.72)) { cardAppearWobble = 0 }
+                                withAnimation(.spring(duration: CardWobble.duration, bounce: CardWobble.bounce)) { cardAppearWobble = 0 }
                             }
                         }
                         .accessibilityIdentifier("photoCard")
@@ -201,7 +206,17 @@ struct FlickCardArea<Strip: View, PrimaryActions: View, BottomBar: View>: View {
 
             FlashVignetteView(tint: flashTint, counter: flashCounter).allowsHitTesting(false)
         }
-        .onChange(of: groupID) { _, _ in cardAppearWobble = 1.875 }
+        .onChange(of: groupID) { _, _ in cardAppearWobble = CardWobble.start }
+        .onChange(of: cardResetToken) { _, _ in putBackTopCard() }
+    }
+
+    private func putBackTopCard() {
+        isTopCardThrown = false
+        thrownCardID = nil
+        exitOffset = .zero
+        exitSpeed = 0
+        settledCardID = currentAsset?.localIdentifier
+        onProgressChange?(0)
     }
 
     /// 0 at rest, 1 once the top card is past the throw threshold.
@@ -233,7 +248,7 @@ struct FlickCardArea<Strip: View, PrimaryActions: View, BottomBar: View>: View {
     }
 
     private var topCardTransition: AnyTransition {
-        reduceMotion
+        reduceMotion || exitOffset == .zero
             ? .opacity
             : .asymmetric(
                 insertion: .identity,
@@ -252,6 +267,8 @@ struct FlickCardArea<Strip: View, PrimaryActions: View, BottomBar: View>: View {
     }
 
     private func settle(_ asset: PHAsset) {
+        exitOffset = .zero
+        exitSpeed = 0
         withAnimation(cardSwapAnimation) { settledCardID = asset.localIdentifier }
     }
 
@@ -264,6 +281,61 @@ struct FlickCardArea<Strip: View, PrimaryActions: View, BottomBar: View>: View {
     private func recordHintSwipe() {
         guard showsSwipeHint else { return }
         hintSwipeCount += 1
+    }
+}
+
+private struct TopCardID: Hashable {
+    let assetID: String
+    let reset: Int
+}
+
+extension View {
+    /// Asks before a left swipe deletes the last photo of a group in which
+    /// nothing was kept. `onCancel` should put the thrown card back.
+    func deleteWholeGroupConfirmation(
+        isPresented: Binding<Bool>,
+        photoCount: Int,
+        onConfirm: @escaping () -> Void,
+        onCancel: @escaping () -> Void
+    ) -> some View {
+        modifier(DeleteWholeGroupConfirmation(
+            isPresented: isPresented,
+            photoCount: photoCount,
+            onConfirm: onConfirm,
+            onCancel: onCancel
+        ))
+    }
+}
+
+private struct DeleteWholeGroupConfirmation: ViewModifier {
+    @Binding var isPresented: Bool
+    let photoCount: Int
+    let onConfirm: () -> Void
+    let onCancel: () -> Void
+    @State private var confirmed = false
+
+    func body(content: Content) -> some View {
+        content
+            .confirmationDialog(
+                "Delete Every Photo in This Group?",
+                isPresented: $isPresented,
+                titleVisibility: .visible
+            ) {
+                Button("Delete All \(photoCount)", role: .destructive) {
+                    confirmed = true
+                    onConfirm()
+                }
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text("You haven’t kept any photo from this group.")
+            }
+            .onChange(of: isPresented) { _, presented in
+                if presented {
+                    confirmed = false
+                } else if !confirmed {
+                    onCancel()
+                }
+            }
     }
 }
 
@@ -285,6 +357,12 @@ private enum CardExit {
     static let duration: TimeInterval = 0.32
     static let minLaunch: Double = 1.5
     static let maxLaunch: Double = 10
+}
+
+private enum CardWobble {
+    static let start: Double = 1
+    static let duration: TimeInterval = 0.6
+    static let bounce: Double = 0.3
 }
 
 private enum BehindCard {
@@ -354,13 +432,13 @@ private struct FlashVignetteView: View {
                 gradient: Gradient(stops: [
                     .init(color: .clear,                       location: 0.00),
                     .init(color: .clear,                       location: 0.32),
-                    .init(color: tint.opacity(intensity * 0.04),  location: 0.46),
-                    .init(color: tint.opacity(intensity * 0.09),  location: 0.58),
-                    .init(color: tint.opacity(intensity * 0.16),  location: 0.69),
-                    .init(color: tint.opacity(intensity * 0.26),  location: 0.79),
-                    .init(color: tint.opacity(intensity * 0.38),  location: 0.88),
-                    .init(color: tint.opacity(intensity * 0.52),  location: 0.95),
-                    .init(color: tint.opacity(intensity * 0.68),  location: 1.00),
+                    .init(color: tint.opacity(intensity * 0.02),  location: 0.46),
+                    .init(color: tint.opacity(intensity * 0.04),  location: 0.58),
+                    .init(color: tint.opacity(intensity * 0.07),  location: 0.69),
+                    .init(color: tint.opacity(intensity * 0.11),  location: 0.79),
+                    .init(color: tint.opacity(intensity * 0.16),  location: 0.88),
+                    .init(color: tint.opacity(intensity * 0.21),  location: 0.95),
+                    .init(color: tint.opacity(intensity * 0.26),  location: 1.00),
                 ]),
                 center: .center,
                 startRadius: 0,

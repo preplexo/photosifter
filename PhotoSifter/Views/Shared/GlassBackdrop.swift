@@ -4,22 +4,20 @@ import SwiftUI
 /// under a thin material. Static (no animation, no blur filter), so it costs
 /// one material pass. Reduce Transparency falls back to plain `appBackground`.
 struct GlassBackdrop: View {
-    @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
     private struct Glow {
         let color: Color
         let center: UnitPoint
         let radiusFactor: CGFloat
-        let darkOpacity: Double
-        let lightOpacity: Double
+        let opacity: Double
     }
 
     private static let glows: [Glow] = [
-        Glow(color: .appDelete, center: UnitPoint(x: 0.95, y: 0.08), radiusFactor: 0.75, darkOpacity: 0.26, lightOpacity: 0.15),
-        Glow(color: .appKeep, center: UnitPoint(x: 0.05, y: 0.92), radiusFactor: 0.8, darkOpacity: 0.24, lightOpacity: 0.17),
-        Glow(color: .appKeep, center: UnitPoint(x: 0.9, y: 0.6), radiusFactor: 0.4, darkOpacity: 0.12, lightOpacity: 0.10),
-        Glow(color: .appDelete, center: UnitPoint(x: 0.1, y: 0.35), radiusFactor: 0.35, darkOpacity: 0.10, lightOpacity: 0.07),
+        Glow(color: .appDelete, center: UnitPoint(x: 0.95, y: 0.08), radiusFactor: 0.75, opacity: 0.26),
+        Glow(color: .appKeep, center: UnitPoint(x: 0.05, y: 0.92), radiusFactor: 0.8, opacity: 0.24),
+        Glow(color: .appKeep, center: UnitPoint(x: 0.9, y: 0.6), radiusFactor: 0.4, opacity: 0.12),
+        Glow(color: .appDelete, center: UnitPoint(x: 0.1, y: 0.35), radiusFactor: 0.35, opacity: 0.10),
     ]
 
     var body: some View {
@@ -35,8 +33,6 @@ struct GlassBackdrop: View {
         .accessibilityHidden(true)
     }
 
-    private var isDark: Bool { colorScheme == .dark }
-
     private var glass: some View {
         ZStack {
             Color.appBackground
@@ -48,7 +44,7 @@ struct GlassBackdrop: View {
             }
             Rectangle().fill(.ultraThinMaterial)
             LinearGradient(
-                colors: [Color.white.opacity(isDark ? 0.05 : 0.35), .clear],
+                colors: [Color.white.opacity(0.05), .clear],
                 startPoint: .top,
                 endPoint: UnitPoint(x: 0.5, y: 0.35)
             )
@@ -56,9 +52,8 @@ struct GlassBackdrop: View {
     }
 
     private func glowLayer(_ glow: Glow, side: CGFloat) -> some View {
-        let opacity = isDark ? glow.darkOpacity : glow.lightOpacity
-        return RadialGradient(
-            colors: [glow.color.opacity(opacity), glow.color.opacity(0)],
+        RadialGradient(
+            colors: [glow.color.opacity(glow.opacity), glow.color.opacity(0)],
             center: glow.center,
             startRadius: 0,
             endRadius: side * glow.radiusFactor
@@ -66,18 +61,9 @@ struct GlassBackdrop: View {
     }
 }
 
-#Preview("Dark") {
+#Preview {
     ZStack {
         GlassBackdrop()
         Text("FlickPic").font(.largeTitle.bold()).foregroundStyle(.appForeground)
     }
-    .preferredColorScheme(.dark)
-}
-
-#Preview("Light") {
-    ZStack {
-        GlassBackdrop()
-        Text("FlickPic").font(.largeTitle.bold()).foregroundStyle(.appForeground)
-    }
-    .preferredColorScheme(.light)
 }

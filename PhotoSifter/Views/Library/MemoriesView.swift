@@ -21,8 +21,17 @@ struct MemoriesView: View {
             if !vm.groups.isEmpty {
                 grid
             } else if vm.isScanning {
-                ProgressView()
-                    .tint(.appTextSecondary)
+                ContentUnavailableView {
+                    Label {
+                        Text("Looking for Similar Photos")
+                    } icon: {
+                        ProgressView()
+                            .controlSize(.large)
+                    }
+                } description: {
+                    Text("Groups appear here as they are found.")
+                }
+                .fontDesign(.rounded)
             } else {
                 emptyState
             }
@@ -48,7 +57,6 @@ struct MemoriesView: View {
                                 "entry_point": "photo_group",
                                 "photo_count": group.assets.count
                             ])
-                            HapticManager.shared.playNavigate()
                             navigator.push(.group(group))
                         }
                         .accessibilityIdentifier("groupRow_\(group.id)")
@@ -72,19 +80,17 @@ struct MemoriesView: View {
     }
 
     private var emptyState: some View {
-        VStack(spacing: 20) {
-            Image(systemName: "checkmark.circle.fill")
-                .scaledFont(size: 64)
-                .foregroundStyle(.appKeep)
-
-            Text("All clear!")
-                .font(.system(.title, design: .rounded, weight: .bold))
-                .foregroundStyle(.appForeground)
-
-            Text("No near-duplicate photo groups found.")
-                .font(.system(.callout, design: .rounded))
-                .foregroundStyle(.appTextSecondary)
+        ContentUnavailableView {
+            Label {
+                Text("All Clear")
+            } icon: {
+                Image(systemName: "checkmark.circle.fill")
+                    .foregroundStyle(.appKeep)
+            }
+        } description: {
+            Text("No groups of similar photos right now.")
         }
+        .fontDesign(.rounded)
     }
 }
 
@@ -109,7 +115,7 @@ struct MemoryCardView: View {
 
             VStack(alignment: .leading, spacing: 3) {
                 metaRowLayout {
-                    Text("\(group.assets.count) photos")
+                    Text("^[\(group.assets.count) photo](inflect: true)")
                         .scaledFont(size: 14, weight: .semibold, design: .rounded)
                         .foregroundStyle(.appForeground)
                     if !dynamicTypeSize.isAccessibilitySize { Spacer(minLength: 4) }
@@ -207,13 +213,7 @@ struct MemoryCardView: View {
     }
 
     private func formattedBytes(_ bytes: Int64) -> String {
-        if bytes >= 1_000_000_000 {
-            return String(format: "%.1f GB", Double(bytes) / 1_000_000_000)
-        } else if bytes >= 1_000_000 {
-            return String(format: "%.0f MB", Double(bytes) / 1_000_000)
-        } else {
-            return ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)
-        }
+        bytes.formatted(.byteCount(style: .file))
     }
 }
 

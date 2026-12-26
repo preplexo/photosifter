@@ -68,8 +68,9 @@ struct SifterSecondaryActions: View {
     ) -> some View {
         Button(action: action) {
             Image(systemName: icon)
-                .font(.system(size: 18, weight: .heavy))
+                .font(.title3.weight(.heavy))
                 .foregroundStyle(isEnabled ? enabledTint : Color.appForeground.opacity(0.3))
+                .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
                 .frame(width: 50, height: 50)
                 .appGlass(in: Circle(), interactive: false)
         }
@@ -130,33 +131,23 @@ struct SifterSecondaryActions: View {
     }
 }
 
-/// Revert side-button. Owns a per-tap 360° spin on the arrow so the action
-/// reads as "rewind"; still picks up the PressScaleButtonStyle scale for the
-/// press-in feel shared with skip/apply.
+/// Undo side-button, with the PressScaleButtonStyle press-in shared with
+/// skip and apply.
 private struct RevertButton: View {
     let isEnabled: Bool
     let action: () -> Void
-    @State private var spin: Double = 0
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        Button {
-            if !reduceMotion {
-                withAnimation(.spring(response: 0.55, dampingFraction: 0.7)) {
-                    spin -= 360
-                }
-            }
-            action()
-        } label: {
-            Image(systemName: "arrow.counterclockwise")
-                .font(.system(size: 18, weight: .heavy))
+        Button(action: action) {
+            Image(systemName: "arrow.uturn.backward")
+                .font(.title3.weight(.heavy))
                 .foregroundStyle(isEnabled ? Color.appRevert : Color.appForeground.opacity(0.3))
-                .rotationEffect(.degrees(spin))
+                .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
                 .frame(width: 50, height: 50)
                 .appGlass(in: Circle(), interactive: false)
         }
         .buttonStyle(PressScaleButtonStyle())
         .disabled(!isEnabled)
-        .accessibilityLabel("Revert last action")
+        .accessibilityLabel("Undo")
     }
 }

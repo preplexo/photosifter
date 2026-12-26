@@ -223,9 +223,7 @@ let acceptable: Set<PHAssetResourceType> = [
                 let resource = resources.first { acceptable.contains($0.type) }
                 var size: String? = nil
                 if let bytes = resource?.value(forKey: "fileSize") as? Int64, bytes > 0 {
-                    size = bytes < 1_000_000
-                        ? "\(bytes / 1024) KB"
-                        : String(format: "%.1f MB", Double(bytes) / 1_000_000)
+                    size = bytes.formatted(.byteCount(style: .file))
                 }
                 return (date: date, location: location, size: size)
             }.value
@@ -335,7 +333,7 @@ let acceptable: Set<PHAssetResourceType> = [
             Spacer()
             HStack(spacing: 10) {
                 if let date = captureDate {
-                    Text(date.formatted(.dateTime.day().month(.abbreviated).year().hour().minute().second()))
+                    Text(date.formatted(.dateTime.day().month(.abbreviated).year().hour().minute()))
                         .font(.system(.footnote, design: .rounded, weight: .semibold))
                         .monospacedDigit()
                         .foregroundStyle(.appForeground.opacity(0.65))
@@ -448,7 +446,7 @@ let acceptable: Set<PHAssetResourceType> = [
                     // Upward flick = skip
                     throwCardUp(then: onSkip)
                 } else {
-                    withAnimation(reduceMotion ? .easeOut(duration: 0.25) : .spring(duration: 0.5, bounce: 0.45)) {
+                    withAnimation(reduceMotion ? .easeOut(duration: 0.25) : .spring(duration: 0.4, bounce: 0.2)) {
                         offset = .zero
                     }
                 }

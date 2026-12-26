@@ -59,7 +59,7 @@ struct HistoryRowView: View {
                         Text("·").foregroundStyle(.appTextSecondary)
                     }
                     if batch.savedBytes > 0 {
-                        Text(ByteCountFormatter.string(fromByteCount: batch.savedBytes, countStyle: .file))
+                        Text(batch.savedBytes.formatted(.byteCount(style: .file)))
                             .foregroundStyle(.appAccent)
                     }
                     if videoKeptCount > 0 {
@@ -76,6 +76,7 @@ struct HistoryRowView: View {
                 }
                 .font(.system(.caption, design: .rounded, weight: .medium))
                 .lineLimit(1)
+                .minimumScaleFactor(0.8)
             }
 
             Spacer(minLength: 0)
@@ -83,5 +84,6 @@ struct HistoryRowView: View {
         .padding(.horizontal, 14)
         .padding(.vertical, 12)
         .appGlassPanel(in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .accessibilityElement(children: .combine)
     }
 }

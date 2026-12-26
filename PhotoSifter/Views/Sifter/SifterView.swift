@@ -26,6 +26,8 @@ struct SifterView: View {
     @State private var dragProgress: Double = 0
     @State private var throwCommand: ThrowCommand? = nil
     @State private var progressSave: Task<Void, Never>?
+    @State private var confirmDeleteWholeGroup = false
+    @State private var cardResetToken = 0
 
     init(group: PhotoGroup, mode: QuickWinMode = .none) {
         _vm = State(initialValue: SifterViewModel(group: group))
@@ -63,6 +65,18 @@ struct SifterView: View {
         .navigationTitle(navigationTitle)
         .navigationBarTitleDisplayMode(.inline)
         .sideMenuToolbar()
+        .deleteWholeGroupConfirmation(
+            isPresented: $confirmDeleteWholeGroup,
+            photoCount: vm.displayOrder.count,
+            onConfirm: {
+                vm.swipeLeft()
+                preloadUpcomingCards()
+            },
+            onCancel: {
+                dragProgress = 0
+                cardResetToken += 1
+            }
+        )
         .onChange(of: vm.isComplete) { _, complete in
             guard complete else { return }
             Task { await runCompletionFlow() }
@@ -98,8 +112,8 @@ struct SifterView: View {
 
     private var navigationTitle: String {
         let total = vm.displayOrder.count
-        let decided = vm.group.decisions.count
-        return "\(decided) of \(total)"
+        let position = min(vm.currentIndex + 1, total)
+        return String(localized: "\(position) of \(total)")
     }
 
     // MARK: - Main content
@@ -117,6 +131,10 @@ struct SifterView: View {
             },
             onSwipeLeft: {
                 dragProgress = 0
+                guard !vm.isLastUndecidedWithNoKept else {
+                    confirmDeleteWholeGroup = true
+                    return
+                }
                 vm.swipeLeft()
                 preloadUpcomingCards()
             },
@@ -129,16 +147,17 @@ struct SifterView: View {
             onProgressChange: { dragProgress = $0 },
             throwCommand: throwCommand,
             dragProgress: dragProgress,
+            cardResetToken: cardResetToken,
             strip: {
                 GeometryReader { geo in
                     ZStack(alignment: .leading) {
-                        RoundedRectangle(cornerRadius: 3)
+                        Capsule()
                             .fill(Color.appForeground.opacity(0.12))
                             .frame(height: 4)
                         // Full-width gradient bar that is progressively revealed by a
                         // leading-aligned mask. Keeps the color stops anchored to the
                         // ends of the track instead of compressing them.
-                        RoundedRectangle(cornerRadius: 3)
+                        Capsule()
                             .fill(Color.appAccent)
                             .frame(height: 4)
                             .mask(

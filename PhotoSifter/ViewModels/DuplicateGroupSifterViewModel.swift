@@ -34,38 +34,56 @@ final class DuplicateGroupSifterViewModel {
     }
 
     func swipeKeepAll() {
+        guard let g = currentGroup else { return }
+        mergedGroupIDs.remove(g.id)
         currentIndex += 1
     }
 
+    var nextGroup: PhotoGroup? {
+        currentIndex + 1 < groups.count ? groups[currentIndex + 1] : nil
+    }
+
+    var needsRetry: Bool {
+        switch commitOutcome {
+        case .cancelledByUser, .failed: true
+        default: false
+        }
+    }
+
+    /// One iOS delete prompt for every merged group, not one per group.
     func commitDecisions() async {
         isCommitting = true
         defer { isCommitting = false }
-        var totalDeleted = 0
-        var totalBytes: Int64 = 0
-        for group in groups where mergedGroupIDs.contains(group.id) {
-            let toDelete = assetsToDelete(in: group)
-            for asset in toDelete {
-                if let sz = fileSize(for: asset) { totalBytes += sz }
-            }
-            do {
-                try await PhotoLibraryService.shared.deleteAssets(toDelete)
-                totalDeleted += toDelete.count
-            } catch {
-                let ns = error as NSError
-                if (error as? PHPhotosError)?.code == .userCancelled
-                    || ns.code == NSUserCancelledError {
-                    commitOutcome = .cancelledByUser
-                } else {
-                    commitOutcome = .failed(error.localizedDescription)
-                }
-                deletedCount = totalDeleted
-                deletedBytes = totalBytes
-                return
+        let toDelete = groups
+            .filter { mergedGroupIDs.contains($0.id) }
+            .flatMap(assetsToDelete(in:))
+        guard !toDelete.isEmpty else {
+            deletedCount = 0
+            deletedBytes = 0
+            commitOutcome = .nothingToDelete
+            return
+        }
+        let bytes = toDelete.reduce(Int64(0)) { $0 + (fileSize(for: $1) ?? 0) }
+        do {
+            try await PhotoLibraryService.shared.deleteAssets(toDelete)
+            deletedCount = toDelete.count
+            deletedBytes = bytes
+            commitOutcome = .committed
+        } catch {
+            let ns = error as NSError
+            if (error as? PHPhotosError)?.code == .userCancelled || ns.code == NSUserCancelledError {
+                commitOutcome = .cancelledByUser
+            } else {
+                commitOutcome = .failed(error.localizedDescription)
             }
         }
-        deletedCount = totalDeleted
-        deletedBytes = totalBytes
-        commitOutcome = mergedGroupIDs.isEmpty ? .nothingToDelete : .committed
+    }
+
+    /// Back to the first group with the choices kept, after a cancelled or
+    /// failed delete.
+    func reviewAgain() {
+        commitOutcome = nil
+        currentIndex = 0
     }
 
     func assetsToDelete(in group: PhotoGroup) -> [PHAsset] {

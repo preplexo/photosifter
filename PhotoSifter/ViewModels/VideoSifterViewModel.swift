@@ -3,7 +3,7 @@ import Observation
 import Photos
 import UIKit
 
-enum VideoCompressionFailure: Equatable {
+enum VideoCompressionFailure: Hashable {
     case unavailable
     case notEnoughSpace
     case encodeFailed
@@ -24,6 +24,32 @@ enum VideoCompressionFailure: Equatable {
             String(localized: "A smaller copy could not be saved to Photos.")
         }
     }
+
+    /// The reason when several videos failed the same way; nil when the
+    /// count alone says it.
+    var pluralReason: String? {
+        switch self {
+        case .unavailable:
+            String(localized: "They are not on this iPhone. They may be stored in iCloud.")
+        case .notEnoughSpace:
+            String(localized: "There is not enough free space to make the smaller copies.")
+        case .encodeFailed:
+            nil
+        case .notSmaller:
+            String(localized: "The results were not smaller than the originals, so nothing was replaced.")
+        case .saveFailed:
+            String(localized: "The smaller copies could not be saved to Photos.")
+        }
+    }
+
+    /// "3 videos could not be compressed." plus the shared reason, if any.
+    static func summary(count: Int, reasons: Set<VideoCompressionFailure>) -> String? {
+        guard count > 0 else { return nil }
+        if count == 1, let only = reasons.first, reasons.count == 1 { return only.message }
+        let headline = String.inflected("^[\(count) video](inflect: true) could not be compressed.")
+        guard reasons.count == 1, let reason = reasons.first?.pluralReason else { return headline }
+        return headline + " " + reason
+    }
 }
 
 /// The Videos queue: every video in the library, biggest first, flicked like
@@ -35,9 +61,34 @@ enum VideoCompressionFailure: Equatable {
 @MainActor
 final class VideoSifterViewModel {
     struct ApplyProgress: Equatable {
+        enum Phase: Equatable {
+            case encoding
+            case saving
+        }
+
         var index: Int
         var total: Int
         var fraction: Double
+        var phase: Phase = .encoding
+        /// iOS stopped an encode while FlickPic was in the background. It
+        /// starts again when the app is back.
+        var isPaused = false
+
+        /// One bar for the whole batch: finished videos plus the share of the
+        /// one being encoded.
+        static func overall(states: [EncodeState?], activeFraction: Double) -> ApplyProgress {
+            let total = states.count
+            guard total > 0 else { return ApplyProgress(index: 0, total: 0, fraction: 1) }
+            let done = states.filter { $0?.isFinished ?? true }.count
+            let encoding = states.contains { $0 == .encoding }
+            let current = encoding ? min(1, max(0, activeFraction)) : 0
+            return ApplyProgress(
+                index: min(total, done + 1),
+                total: total,
+                fraction: min(1, (Double(done) + current) / Double(total)),
+                isPaused: states.contains { $0 == .interrupted }
+            )
+        }
     }
 
     struct EncodedVideo: Equatable {
@@ -49,12 +100,14 @@ final class VideoSifterViewModel {
     enum EncodeState: Equatable {
         case waiting
         case encoding
+        /// iOS took the encoder away in the background. Runs again on return.
+        case interrupted
         case ready(EncodedVideo)
         case failed(VideoCompressionFailure)
 
         var isFinished: Bool {
             switch self {
-            case .waiting, .encoding: false
+            case .waiting, .encoding, .interrupted: false
             case .ready, .failed: true
             }
         }
@@ -66,9 +119,20 @@ final class VideoSifterViewModel {
         var keptCount = 0
         var savedBytes: Int64 = 0
         var failure: VideoCompressionFailure?
+        var failureReasons: Set<VideoCompressionFailure> = []
         var failedCount = 0
         /// Copies are saved but the user said no to the delete prompt.
         var deleteDeclined = false
+
+        mutating func recordFailure(_ reason: VideoCompressionFailure) {
+            failure = failure ?? reason
+            failureReasons.insert(reason)
+            failedCount += 1
+        }
+
+        var failureSummary: String? {
+            VideoCompressionFailure.summary(count: failedCount, reasons: failureReasons)
+        }
     }
 
     enum QualitySampleState: Equatable {
@@ -77,8 +141,7 @@ final class VideoSifterViewModel {
         case showing
     }
 
-    static let thumbnailCount = 8
-    static let qualitySampleLength = 10.0
+    static let maxThumbnailCount = 16
     private static let thumbnailMaxSide: CGFloat = 160
     private static let freeSpaceMargin = 1.2
     private static let timescale: CMTimeScale = 600
@@ -91,11 +154,13 @@ final class VideoSifterViewModel {
     private(set) var decisions: [String: VideoDecision] = [:]
 
     private(set) var source: VideoSource?
-    private(set) var thumbnails: [UIImage] = []
+    private(set) var thumbnails: [UIImage?] = []
     private(set) var player: AVPlayer?
     private(set) var isCurrentUnavailable = false
     private(set) var isPlaying = false
+    private(set) var isMuted = false
     private(set) var playhead: Double = 0
+    private(set) var isFullScreenPresented = false
 
     private(set) var applyProgress: ApplyProgress?
     var lastResult: ApplyResult?
@@ -110,11 +175,16 @@ final class VideoSifterViewModel {
     private var copyBytes: [String: Int64] = [:]
     private var timeObserver: Any?
     private var rateObservation: NSKeyValueObservation?
+    private var seekChaser: PlayerSeekChaser?
     private var currentAsset: AVAsset?
     private var previewTask: Task<Void, Never>?
+    private var thumbnailTask: Task<Void, Never>?
+    private var thumbnailCount = 0
     private(set) var qualitySample: QualitySampleState = .none
     private var mainItem: AVPlayerItem?
-    private var sampleTask: Task<Void, Never>?
+    @ObservationIgnored private lazy var sampleScheduler = makeSampleScheduler()
+    private var shownSample: QualitySampleRequest?
+    private var sampleAnchor = 0.0
     private var sampleURL: URL?
     private var sampleStart = 0.0
     private var sampleDuration = 0.0
@@ -123,7 +193,12 @@ final class VideoSifterViewModel {
     private var activeEncodeID: String?
     private var activeTranscoder: VideoTranscoder?
     private var encodeWorker: Task<Void, Never>?
+    private var backgroundWork: VideoBackgroundWork?
+    private var encodesPaused = false
+    private var isAppInBackground = false
+    private var backgroundEpoch = 0
     private var applyCancelled = false
+    @ObservationIgnored private var lifecycleTasks: [Task<Void, Never>] = []
 
     private let replacer: VideoReplacer
     private let keptStore: VideoKeptStore
@@ -134,6 +209,7 @@ final class VideoSifterViewModel {
     ) {
         self.replacer = VideoReplacer(library: library)
         self.keptStore = keptStore
+        observeAppLifecycle()
     }
 
     // MARK: - Queue
@@ -174,12 +250,11 @@ final class VideoSifterViewModel {
         set {
             guard let item = currentItem else { return }
             let old = settings
+            guard old != newValue else { return }
             settingsByID[item.id] = newValue
-            let reshaped = old.resolution != newValue.resolution || old.frameRate != newValue.frameRate
-            if reshaped { refreshPreview() }
-            if old.quality != newValue.quality || (reshaped && qualitySample != .none) {
-                refreshQualitySample()
-            }
+            if old.resolution != newValue.resolution || old.frameRate != newValue.frameRate { refreshPreview() }
+            if old.trimEnd != newValue.trimEnd { applyTrimToPlayer() }
+            refreshQualitySample()
         }
     }
 
@@ -264,7 +339,17 @@ final class VideoSifterViewModel {
     private func startEncode(for id: String) {
         guard readyCopies[id] == nil else { return }
         encodeStates[id] = .waiting
-        guard encodeWorker == nil else { return }
+        startEncodeWorker()
+    }
+
+    private func startEncodeWorker() {
+        guard encodeWorker == nil, !encodesPaused,
+              encodeStates.values.contains(.waiting)
+        else { return }
+        backgroundWork = VideoBackgroundWork(
+            title: String(localized: "Compressing videos"),
+            subtitle: String(localized: "FlickPic is making smaller copies."),
+        ) { [weak self] in self?.backgroundTimeEnded() }
         encodeWorker = Task { [weak self] in await self?.runEncodes() }
     }
 
@@ -277,25 +362,30 @@ final class VideoSifterViewModel {
     }
 
     private func runEncodes() async {
-        while let item = queue.first(where: { encodeStates[$0.id] == .waiting }) {
+        while !encodesPaused, let item = queue.first(where: { encodeStates[$0.id] == .waiting }) {
             activeEncodeID = item.id
             encodeStates[item.id] = .encoding
             encodeFraction = 0
             let outcome = await encode(item)
             activeEncodeID = nil
             if encodeStates[item.id] == .encoding {
-                encodeStates[item.id] = outcome
+                let retryNow = outcome == .interrupted && !isAppInBackground && !encodesPaused
+                encodeStates[item.id] = retryNow ? .waiting : outcome
+                if outcome == .interrupted, isAppInBackground { encodesPaused = true }
             } else if case .ready(let video) = outcome {
                 try? FileManager.default.removeItem(at: video.url)
             }
         }
         encodeWorker = nil
+        backgroundWork?.finish(success: !encodesPaused)
+        backgroundWork = nil
     }
 
     private func encode(_ item: VideoItem) async -> EncodeState {
+        let epoch = backgroundEpoch
         guard let asset = await VideoLibraryService.shared.loadAVAsset(for: item.asset),
               let source = try? await VideoTranscoder.loadSource(from: asset, fileBytes: item.fileBytes)
-        else { return .failed(.unavailable) }
+        else { return wasInterrupted(since: epoch, error: nil) ? .interrupted : .failed(.unavailable) }
         let settings = settingsByID[item.id] ?? defaultSettings(for: item)
         let plan = VideoCompressionPlan(source: source, settings: settings)
 
@@ -320,11 +410,11 @@ final class VideoSifterViewModel {
             }
         } catch {
             try? FileManager.default.removeItem(at: outputURL)
-            return .failed(.encodeFailed)
+            return wasInterrupted(since: epoch, error: error) ? .interrupted : .failed(.encodeFailed)
         }
         guard await VideoTranscoder.isValidOutput(at: outputURL, expectedDuration: plan.duration) else {
             try? FileManager.default.removeItem(at: outputURL)
-            return .failed(.encodeFailed)
+            return wasInterrupted(since: epoch, error: nil) ? .interrupted : .failed(.encodeFailed)
         }
         let newBytes = Self.fileBytes(at: outputURL)
         guard newBytes > 0, newBytes < item.fileBytes else {
@@ -332,6 +422,68 @@ final class VideoSifterViewModel {
             return .failed(.notSmaller)
         }
         return .ready(EncodedVideo(url: outputURL, bytes: newBytes, duration: plan.duration))
+    }
+
+    /// An encode that broke because the app left the screen is paused, not failed.
+    private func wasInterrupted(since epoch: Int, error: Error?) -> Bool {
+        Self.isInterruption(
+            error: error,
+            wentToBackground: backgroundEpoch != epoch || isAppInBackground,
+            backgroundTimeEnded: encodesPaused
+        )
+    }
+
+    nonisolated static func isInterruption(error: Error?, wentToBackground: Bool, backgroundTimeEnded: Bool) -> Bool {
+        if wentToBackground || backgroundTimeEnded { return true }
+        guard let error = error as NSError? else { return false }
+        return error.domain == AVFoundationErrorDomain && error.code == AVError.Code.operationInterrupted.rawValue
+    }
+
+    // MARK: - App lifecycle
+
+    private func observeAppLifecycle() {
+        let center = NotificationCenter.default
+        lifecycleTasks = [
+            Task { [weak self] in
+                for await _ in center.notifications(named: UIApplication.didEnterBackgroundNotification) {
+                    self?.appDidEnterBackground()
+                }
+            },
+            Task { [weak self] in
+                for await _ in center.notifications(named: UIApplication.willEnterForegroundNotification) {
+                    self?.appWillEnterForeground()
+                }
+            },
+        ]
+    }
+
+    private func appDidEnterBackground() {
+        isAppInBackground = true
+        backgroundEpoch += 1
+        pause()
+    }
+
+    private func appWillEnterForeground() {
+        isAppInBackground = false
+        resumeInterruptedEncodes()
+    }
+
+    /// iOS ended the background time: stop the encode cleanly so it can run
+    /// again from the start when the app is back. A half-written file cannot
+    /// be picked up where it stopped.
+    private func backgroundTimeEnded() {
+        encodesPaused = true
+        if let activeEncodeID { encodeStates[activeEncodeID] = .interrupted }
+        activeTranscoder?.cancel()
+    }
+
+    func resumeInterruptedEncodes() {
+        encodesPaused = false
+        for (id, state) in encodeStates where state == .interrupted {
+            encodeStates[id] = .waiting
+        }
+        startEncodeWorker()
+        if isApplying { backgroundWork?.continueInBackground() }
     }
 
     // MARK: - Current video
@@ -353,6 +505,7 @@ final class VideoSifterViewModel {
         let newItem = AVPlayerItem(asset: asset)
         mainItem = newItem
         let newPlayer = AVPlayer(playerItem: newItem)
+        newPlayer.isMuted = isMuted
         timeObserver = newPlayer.addPeriodicTimeObserver(
             forInterval: Self.time(Self.playheadInterval), queue: .main
         ) { [weak self] time in
@@ -362,52 +515,88 @@ final class VideoSifterViewModel {
             let playing = observed.rate != 0
             Task { @MainActor in
                 guard let self, self.player === observed, self.isPlaying != playing else { return }
-                self.isPlaying = playing
+                self.setPlaying(playing)
             }
         }
         player = newPlayer
+        seekChaser = PlayerSeekChaser(player: newPlayer)
         currentAsset = asset
+        sampleAnchor = settings.trimStart
         applyTrimToPlayer()
         refreshPreview()
-        let images = await Self.makeThumbnails(for: asset, duration: loaded.duration)
-        guard currentItem?.id == item.id, !Task.isCancelled else { return }
-        thumbnails = images
+        refreshQualitySample()
+        loadThumbnails()
     }
 
     func togglePlayback() {
         guard let player else { return }
         if isPlaying {
-            player.pause()
-            isPlaying = false
+            pause()
         } else if qualitySample == .showing {
             if playhead >= sampleStart + sampleDuration - Self.playheadInterval {
                 player.seek(to: .zero, toleranceBefore: .zero, toleranceAfter: .zero)
             }
             player.play()
-            isPlaying = true
+            setPlaying(true)
         } else {
             applyTrimToPlayer()
             if playhead >= settings.trimEnd - Self.playheadInterval || playhead < settings.trimStart {
                 player.seek(to: Self.time(settings.trimStart), toleranceBefore: .zero, toleranceAfter: .zero)
             }
             player.play()
-            isPlaying = true
+            setPlaying(true)
         }
     }
 
     func pause() {
+        guard !isFullScreenPresented else { return }
         player?.pause()
-        isPlaying = false
+        setPlaying(false)
+    }
+
+    func toggleMute() {
+        isMuted.toggle()
+        player?.isMuted = isMuted
+        VideoAudioSession.update(isPlaying: isPlaying, isMuted: isMuted)
+    }
+
+    private func setPlaying(_ playing: Bool) {
+        isPlaying = playing
+        VideoAudioSession.update(isPlaying: playing || isFullScreenPresented, isMuted: isMuted)
+    }
+
+    // MARK: - Full screen
+
+    /// Full screen plays the whole video, not the short quality sample.
+    func fullScreenWillPresent() {
+        sampleScheduler.cancel()
+        endQualitySample()
+        isFullScreenPresented = true
+        VideoAudioSession.beginMoviePlayback()
+    }
+
+    func fullScreenDidDismiss() {
+        isFullScreenPresented = false
+        if let player {
+            isMuted = player.isMuted
+            player.pause()
+        }
+        setPlaying(false)
+        VideoAudioSession.restoreAmbient()
+        refreshQualitySample()
     }
 
     /// Shows the frame at `seconds` and keeps playback inside the trimmed range.
+    /// The quality sample is made again from this point once the finger rests.
     func scrub(to seconds: Double) {
-        guard let player else { return }
+        guard player != nil else { return }
         pause()
         if qualitySample == .showing { endQualitySample() }
         applyTrimToPlayer()
         playhead = seconds
-        player.seek(to: Self.time(seconds), toleranceBefore: .zero, toleranceAfter: .zero)
+        sampleAnchor = seconds
+        seekChaser?.seek(to: Self.time(seconds))
+        refreshQualitySample()
     }
 
     private func tick(_ seconds: Double) {
@@ -460,58 +649,123 @@ final class VideoSifterViewModel {
     }
 
     private func applyTrimToPlayer() {
+        guard qualitySample != .showing else { return }
         mainItem?.forwardPlaybackEndTime = Self.time(settings.trimEnd)
     }
 
-    private func refreshQualitySample() {
-        endQualitySample()
-        guard let asset = currentAsset, let source, let item = currentItem, player != nil else { return }
-        let chosen = settings
-        guard chosen.quality.effective(for: source) != .original else { return }
-        var sampled = chosen
-        let start = max(chosen.trimStart, min(playhead, chosen.trimEnd - Self.qualitySampleLength))
-        sampled.trimStart = start
-        sampled.trimEnd = min(start + Self.qualitySampleLength, chosen.trimEnd)
-        let plan = VideoCompressionPlan(source: source, settings: sampled)
-        guard plan.duration > 0 else { return }
+    // MARK: - Quality sample
 
-        pause()
-        qualitySample = .preparing
-        let transcoder = VideoTranscoder()
+    /// The sample the player should show for the current video, settings and point.
+    var wantedQualitySample: QualitySampleRequest? {
+        guard let item = currentItem, let source, player != nil, !isCurrentUnavailable else { return nil }
+        return QualitySampleRequest.make(itemID: item.id, source: source, settings: settings, anchor: sampleAnchor)
+    }
+
+    /// Called on first show, on every setting change and on every new point.
+    /// A sample made for other settings or another point is never shown.
+    private func refreshQualitySample() {
+        let wanted = wantedQualitySample
+        if wanted != shownSample { endQualitySample() }
+        sampleScheduler.request(wanted == shownSample ? nil : wanted)
+        updateQualitySampleState()
+    }
+
+    private func updateQualitySampleState() {
+        qualitySample = sampleScheduler.isPending ? .preparing : (shownSample != nil ? .showing : .none)
+    }
+
+    private func makeSampleScheduler() -> QualitySampleScheduler<URL> {
+        let scheduler = QualitySampleScheduler<URL> { [weak self] request in
+            await self?.encodeSample(request)
+        }
+        scheduler.onReady = { [weak self] request, url in self?.showSample(request, at: url) }
+        scheduler.discard = { url in try? FileManager.default.removeItem(at: url) }
+        return scheduler
+    }
+
+    private func encodeSample(_ request: QualitySampleRequest) async -> URL? {
+        guard let asset = currentAsset, let source, currentItem?.id == request.itemID else { return nil }
+        let plan = VideoCompressionPlan(source: source, settings: request.settings)
         let url = VideoTranscoder.makeOutputURL()
-        let id = item.id
-        sampleTask = Task { [weak self] in
-            let encoded = (try? await transcoder.transcode(asset: asset, plan: plan, to: url) { _ in }) != nil
-            guard encoded, !Task.isCancelled, let self,
-                  self.currentItem?.id == id, self.qualitySample == .preparing, let player = self.player
-            else {
-                try? FileManager.default.removeItem(at: url)
-                if !Task.isCancelled, let self, self.qualitySample == .preparing { self.qualitySample = .none }
-                return
-            }
-            self.sampleURL = url
-            self.sampleStart = plan.trimStart
-            self.sampleDuration = plan.duration
-            player.replaceCurrentItem(with: AVPlayerItem(url: url))
-            self.qualitySample = .showing
-            self.playhead = plan.trimStart
-            player.play()
-            self.isPlaying = true
+        do {
+            try await VideoTranscoder().transcode(asset: asset, plan: plan, to: url) { _ in }
+            return url
+        } catch {
+            try? FileManager.default.removeItem(at: url)
+            return nil
         }
     }
 
+    private func showSample(_ request: QualitySampleRequest, at url: URL) {
+        guard request == wantedQualitySample, !isFullScreenPresented, let player, let source else {
+            try? FileManager.default.removeItem(at: url)
+            if !isFullScreenPresented { refreshQualitySample() }
+            return
+        }
+        let plan = VideoCompressionPlan(source: source, settings: request.settings)
+        let wasPlaying = isPlaying
+        let offset = min(max(0, playhead - plan.trimStart), max(0, plan.duration - Self.playheadInterval))
+        if let sampleURL { try? FileManager.default.removeItem(at: sampleURL) }
+        sampleURL = url
+        sampleStart = plan.trimStart
+        sampleDuration = plan.duration
+        shownSample = request
+        seekChaser?.reset()
+        player.replaceCurrentItem(with: AVPlayerItem(url: url))
+        if offset > 0 { player.seek(to: Self.time(offset), toleranceBefore: .zero, toleranceAfter: .zero) }
+        playhead = plan.trimStart + offset
+        qualitySample = .showing
+        if wasPlaying { player.play() }
+    }
+
     private func endQualitySample() {
-        sampleTask?.cancel()
-        sampleTask = nil
-        if qualitySample == .showing, let mainItem, let player {
+        if shownSample != nil, let mainItem, let player {
+            let wasPlaying = isPlaying
             player.pause()
-            isPlaying = false
+            seekChaser?.reset()
             player.replaceCurrentItem(with: mainItem)
-            player.seek(to: Self.time(playhead), toleranceBefore: .zero, toleranceAfter: .zero)
+            mainItem.forwardPlaybackEndTime = Self.time(settings.trimEnd)
+            seekChaser?.seek(to: Self.time(playhead))
+            if wasPlaying, !isFullScreenPresented { setPlaying(false) }
         }
         if let sampleURL { try? FileManager.default.removeItem(at: sampleURL) }
         sampleURL = nil
-        qualitySample = .none
+        shownSample = nil
+        updateQualitySampleState()
+    }
+
+    // MARK: - Thumbnails
+
+    /// The trim bar asks for as many frames as fit its width at the video's shape.
+    func setThumbnailCount(_ count: Int) {
+        let clamped = min(max(1, count), Self.maxThumbnailCount)
+        guard clamped != thumbnailCount else { return }
+        thumbnailCount = clamped
+        loadThumbnails()
+    }
+
+    private func loadThumbnails() {
+        thumbnailTask?.cancel()
+        guard let asset = currentAsset, let duration = source?.duration, let id = currentItem?.id,
+              thumbnailCount > 0
+        else { return }
+        let count = thumbnailCount
+        thumbnails = Array(repeating: nil, count: count)
+        let times = (0..<count).map { Self.time(duration * (Double($0) + 0.5) / Double(count)) }
+        let generator = AVAssetImageGenerator(asset: asset)
+        generator.appliesPreferredTrackTransform = true
+        generator.maximumSize = CGSize(width: Self.thumbnailMaxSide, height: Self.thumbnailMaxSide)
+        thumbnailTask = Task { [weak self] in
+            for await result in generator.images(for: times) {
+                guard !Task.isCancelled, let self, self.currentItem?.id == id,
+                      self.thumbnails.count == count
+                else { return }
+                guard let index = times.firstIndex(of: result.requestedTime),
+                      let image = try? result.image
+                else { continue }
+                self.thumbnails[index] = UIImage(cgImage: image)
+            }
+        }
     }
 
     private func tearDownPlayer() {
@@ -521,16 +775,19 @@ final class VideoSifterViewModel {
         rateObservation = nil
         previewTask?.cancel()
         previewTask = nil
-        sampleTask?.cancel()
-        sampleTask = nil
+        thumbnailTask?.cancel()
+        thumbnailTask = nil
+        sampleScheduler.cancel()
         if let sampleURL { try? FileManager.default.removeItem(at: sampleURL) }
         sampleURL = nil
+        shownSample = nil
         qualitySample = .none
         mainItem = nil
         currentAsset = nil
+        seekChaser = nil
         player?.pause()
         player = nil
-        isPlaying = false
+        setPlaying(false)
         playhead = 0
     }
 
@@ -547,20 +804,38 @@ final class VideoSifterViewModel {
 
         let toCompress = queue.filter { decisions[$0.id] == .compress }
         let toSave = toCompress.filter { readyCopies[$0.id] == nil }
-        for item in toSave where encodeStates[item.id] == nil { startEncode(for: item.id) }
-        let total = toSave.count
+        encodesPaused = false
+        for item in toSave {
+            switch encodeStates[item.id] {
+            case nil, .interrupted: encodeStates[item.id] = .waiting
+            default: break
+            }
+        }
+        startEncodeWorker()
+        if toSave.contains(where: { !(encodeStates[$0.id]?.isFinished ?? true) }) {
+            backgroundWork?.continueInBackground()
+        }
 
         while true {
-            let unfinished = toSave.filter { !(encodeStates[$0.id]?.isFinished ?? true) }.count
-            if unfinished == 0 { break }
             if applyCancelled {
                 applyProgress = nil
                 return
             }
-            applyProgress = ApplyProgress(index: total - unfinished + 1, total: total, fraction: encodeFraction)
+            let progress = ApplyProgress.overall(
+                states: toSave.map { encodeStates[$0.id] },
+                activeFraction: toSave.contains { $0.id == activeEncodeID } ? encodeFraction : 0
+            )
+            if toSave.allSatisfy({ encodeStates[$0.id]?.isFinished ?? true }) { break }
+            applyProgress = progress
+            backgroundWork?.update(fraction: progress.fraction, subtitle: Self.progressLabel(progress))
             try? await Task.sleep(for: Self.applyPollInterval)
         }
-        applyProgress = ApplyProgress(index: total, total: total, fraction: 1)
+        guard !applyCancelled else {
+            applyProgress = nil
+            return
+        }
+        while isAppInBackground { try? await Task.sleep(for: Self.applyPollInterval) }
+        applyProgress = ApplyProgress(index: toSave.count, total: toSave.count, fraction: 1, phase: .saving)
 
         for item in toSave {
             var failure: VideoCompressionFailure?
@@ -579,12 +854,11 @@ final class VideoSifterViewModel {
                 cancelEncode(for: item.id)
             case .failed(let reason):
                 failure = reason
-            case .waiting, .encoding, nil:
+            case .waiting, .encoding, .interrupted, nil:
                 failure = .encodeFailed
             }
             if let failure {
-                result.failure = result.failure ?? failure
-                result.failedCount += 1
+                result.recordFailure(failure)
                 clearDecision(for: item.id)
             }
         }
@@ -594,8 +868,7 @@ final class VideoSifterViewModel {
         let outcome = await replacer.deleteOriginals(of: copies, alsoDeleting: deleteItems.map(\.id))
         for id in outcome.unverifiedOriginalIDs {
             clearDecision(for: id)
-            result.failure = result.failure ?? .saveFailed
-            result.failedCount += 1
+            result.recordFailure(.saveFailed)
         }
 
         let keptIDs = queue.filter { decisions[$0.id] == .keep }.map(\.id)
@@ -619,9 +892,21 @@ final class VideoSifterViewModel {
         lastResult = result
     }
 
-    /// Leaves the apply screen. Encodes keep running in the background.
+    /// Stops the apply: the running encode and every queued one end, their
+    /// temp files go, and the photo library stays as it was. Choices stay, so
+    /// Apply can start them again.
     func cancelApply() {
+        guard applyProgress?.phase == .encoding else { return }
         applyCancelled = true
+        let unfinished = encodeStates.filter { !$0.value.isFinished }.map(\.key)
+        for id in unfinished { cancelEncode(for: id) }
+        applyProgress = nil
+    }
+
+    var canCancelApply: Bool { applyProgress?.phase == .encoding }
+
+    nonisolated static func progressLabel(_ progress: ApplyProgress) -> String {
+        String(localized: "Video \(progress.index) of \(progress.total)")
     }
 
     /// Videos iOS will ask to delete on apply: replaced originals plus deletes.
@@ -656,19 +941,6 @@ final class VideoSifterViewModel {
     private static func fileBytes(at url: URL) -> Int64 {
         let values = try? url.resourceValues(forKeys: [.fileSizeKey])
         return Int64(values?.fileSize ?? 0)
-    }
-
-    private static func makeThumbnails(for asset: AVAsset, duration: Double) async -> [UIImage] {
-        let generator = AVAssetImageGenerator(asset: asset)
-        generator.appliesPreferredTrackTransform = true
-        generator.maximumSize = CGSize(width: thumbnailMaxSide, height: thumbnailMaxSide)
-        var images: [UIImage] = []
-        for index in 0..<thumbnailCount {
-            let seconds = duration * (Double(index) + 0.5) / Double(thumbnailCount)
-            guard let (image, _) = try? await generator.image(at: time(seconds)) else { continue }
-            images.append(UIImage(cgImage: image))
-        }
-        return images
     }
 }
 

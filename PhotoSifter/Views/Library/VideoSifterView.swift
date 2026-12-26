@@ -16,6 +16,7 @@ struct VideoSifterView: View {
     /// What the next left throw means. A drag is always compress; the Delete
     /// button borrows the left throw for one card.
     @State private var leftAction: VideoDecision = .compress
+    @State private var isFullScreen = false
 
     private static let deckID = "videos"
     private static let appliedEvent = "videos_applied"
@@ -61,6 +62,20 @@ struct VideoSifterView: View {
             vm.pause()
             UIApplication.shared.isIdleTimerDisabled = false
         }
+        .fullScreenCover(isPresented: $isFullScreen, onDismiss: {
+            VideoOrientation.lockPortrait()
+            vm.fullScreenDidDismiss()
+        }) {
+            if let player = vm.player {
+                VideoFullScreenPlayer(player: player) { isFullScreen = false }
+            }
+        }
+    }
+
+    private func showFullScreen() {
+        guard vm.player != nil else { return }
+        vm.fullScreenWillPresent()
+        isFullScreen = true
     }
 
     // MARK: - Top bar
@@ -69,7 +84,7 @@ struct VideoSifterView: View {
         guard !vm.queue.isEmpty, !vm.isQueueExhausted, !vm.isApplying, vm.lastResult == nil else {
             return String(localized: "Videos")
         }
-        return "\(vm.currentIndex + 1) of \(vm.queue.count)"
+        return String(localized: "\(vm.currentIndex + 1) of \(vm.queue.count)", comment: "Position in the Videos queue")
     }
 
     private var titleView: some View {
@@ -117,10 +132,12 @@ struct VideoSifterView: View {
             topCardContent: AnyView(VideoCardPlayer(
                 player: vm.player,
                 isPlaying: vm.isPlaying,
+                isMuted: vm.isMuted,
                 isUnavailable: vm.isCurrentUnavailable,
                 qualitySample: vm.qualitySample,
                 onToggle: vm.togglePlayback,
-                onFullScreen: { VideoFullScreenPlayer.present(vm.player) }
+                onToggleMute: vm.toggleMute,
+                onFullScreen: showFullScreen
             )),
             strip: {
                 SweepStripView(
@@ -162,7 +179,7 @@ struct VideoSifterView: View {
     private var controls: some View {
         VStack(spacing: 12) {
             if let source = vm.currentSource {
-                VideoTrimSection(vm: vm, duration: source.duration)
+                VideoTrimSection(vm: vm, source: source)
                 capBars(source: source)
                 qualityBar(source: source)
             }
@@ -267,20 +284,42 @@ struct VideoSifterView: View {
 
     private func applyingContent(_ progress: VideoSifterViewModel.ApplyProgress) -> some View {
         StatusPanel(
-            symbol: VideoSymbol.compress,
-            symbolColor: .appAccent,
-            title: progress.total > 0
-                ? String(localized: "Compressing \(progress.index) of \(progress.total)")
-                : String(localized: "Applying…"),
-            message: Self.deletePromptNote(count: vm.pendingDeleteCount)
-                ?? String(localized: "Keep FlickPic open.")
+            symbol: progress.isPaused ? "pause.circle.fill" : VideoSymbol.compress,
+            symbolColor: progress.isPaused ? .appTextSecondary : .appAccent,
+            title: Self.applyingTitle(progress),
+            message: progress.isPaused
+                ? String(localized: "iOS paused compressing while FlickPic was in the background. It starts again when you come back.")
+                : Self.deletePromptNote(count: vm.pendingDeleteCount) ?? String(localized: "You can leave FlickPic. Compressing goes on for as long as iOS allows.")
         ) {
             VStack(spacing: 18) {
-                ProgressView(value: progress.fraction)
-                    .tint(.appAccent)
-                    .frame(maxWidth: 240)
-                glassButton(String(localized: "Cancel"), tint: .appForeground) { vm.cancelApply() }
+                VStack(spacing: 8) {
+                    ProgressView(value: progress.fraction)
+                        .tint(.appAccent)
+                        .frame(maxWidth: 240)
+                        .accessibilityIdentifier("videoApplyProgress")
+                    if progress.total > 1 {
+                        Text(VideoSifterViewModel.progressLabel(progress))
+                            .font(.system(.footnote, design: .rounded, weight: .semibold))
+                            .monospacedDigit()
+                            .foregroundStyle(.appTextSecondary)
+                            .contentTransition(.numericText())
+                            .accessibilityIdentifier("videoApplyProgressLabel")
+                    }
+                }
+                if vm.canCancelApply {
+                    glassButton(String(localized: "Cancel"), tint: .appForeground) { vm.cancelApply() }
+                        .accessibilityIdentifier("videoApplyCancel")
+                }
             }
+        }
+    }
+
+    private static func applyingTitle(_ progress: VideoSifterViewModel.ApplyProgress) -> String {
+        switch progress.phase {
+        case .saving: String(localized: "Saving to Photos")
+        case .encoding where progress.isPaused: String(localized: "Paused")
+        case .encoding where progress.total > 0: String(localized: "Compressing")
+        case .encoding: String(localized: "Applying")
         }
     }
 
@@ -293,7 +332,7 @@ struct VideoSifterView: View {
         ) {
             VStack(spacing: 12) {
                 if result.deleteDeclined {
-                    glassButton(String(localized: "Delete originals"), tint: .appDelete) {
+                    glassButton(String(localized: "Delete Originals"), tint: .appDelete) {
                         vm.lastResult = nil
                         Task { await runApply() }
                     }
@@ -310,7 +349,7 @@ struct VideoSifterView: View {
     private func resultTitle(_ result: VideoSifterViewModel.ApplyResult) -> String {
         if result.deleteDeclined { return String(localized: "Nothing deleted") }
         if result.savedBytes > 0 { return String(localized: "Saved \(VideoFormat.bytes(result.savedBytes))") }
-        return result.failure == nil ? String(localized: "All kept.") : String(localized: "Nothing changed")
+        return result.failure == nil ? String(localized: "All kept") : String(localized: "Nothing changed")
     }
 
     private func resultMessage(_ result: VideoSifterViewModel.ApplyResult) -> String {
@@ -327,7 +366,7 @@ struct VideoSifterView: View {
                 parts.append(String(localized: "Originals are in Recently Deleted for 30 days."))
             }
         }
-        if let failure = result.failure { parts.append(failure.message) }
+        if let failures = result.failureSummary { parts.append(failures) }
         return parts.joined(separator: " ")
     }
 
@@ -343,23 +382,23 @@ struct VideoSifterView: View {
         ) {
             VStack(spacing: 12) {
                 glassButton(String(localized: "Apply"), tint: .appKeep) { Task { await runApply() } }
-                glassButton(String(localized: "Go back one"), tint: .appForeground) { vm.undo() }
+                glassButton(String(localized: "Undo"), tint: .appForeground) { vm.undo() }
             }
         }
     }
 
     private static func deletePromptNote(count: Int) -> String? {
         guard count > 0 else { return nil }
-        return count == 1
-            ? String(localized: "Smaller copies are saved first. Then iOS asks once to delete 1 video. It stays in Recently Deleted for 30 days.")
-            : String(localized: "Smaller copies are saved first. Then iOS asks once to delete \(count) videos. They stay in Recently Deleted for 30 days.")
+        return String.inflected(
+            "Smaller copies are saved first. Then iOS asks once to delete ^[\(count) video](inflect: true). Deleted videos stay in Recently Deleted for 30 days."
+        )
     }
 
     private var doneContent: some View {
         StatusPanel(
             symbol: "checkmark.circle.fill",
             symbolColor: .appKeep,
-            title: vm.sessionResolvedCount > 0 ? String(localized: "Videos done.") : String(localized: "No videos to go through"),
+            title: vm.sessionResolvedCount > 0 ? String(localized: "Videos done") : String(localized: "No videos to go through"),
             message: vm.sessionSavedBytes > 0
                 ? String(localized: "\(VideoFormat.bytes(vm.sessionSavedBytes)) saved this session.")
                 : nil
@@ -381,17 +420,19 @@ struct VideoSifterView: View {
 
 private struct VideoTrimSection: View {
     let vm: VideoSifterViewModel
-    let duration: Double
+    let source: VideoSource
 
     var body: some View {
         @Bindable var vm = vm
         VideoTrimBar(
             start: $vm.settings.trimStart,
             end: $vm.settings.trimEnd,
-            duration: duration,
+            duration: source.duration,
+            aspectRatio: source.displaySize.height > 0 ? source.displaySize.width / source.displaySize.height : 1,
             thumbnails: vm.thumbnails,
             playhead: vm.playhead,
-            onScrub: vm.scrub(to:)
+            onScrub: vm.scrub(to:),
+            onThumbnailCountChange: vm.setThumbnailCount
         )
     }
 }

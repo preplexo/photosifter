@@ -16,6 +16,7 @@ struct HomeView: View {
                 SweepSifterView(vm: sweepVM, onOpenHistory: { go(to: .history) })
                     .id(ObjectIdentifier(sweepVM))
                     .sideMenuToolbar()
+                    .limitedAccessIndicator()
                     .navigationDestination(for: HomeRoute.self) { route in
                         destination(route)
                     }
@@ -84,7 +85,6 @@ struct HomeView: View {
             vm.openQuickWin(.duplicates)
             return
         }
-        HapticManager.shared.playNavigate()
     }
 
     /// Replaces the whole stack with one page (or the root for `nil`) and

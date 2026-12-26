@@ -33,6 +33,8 @@
 		A0F3 /* Accessibility+App.swift in Sources */ = {isa = PBXBuildFile; fileRef = B0F3 /* Accessibility+App.swift */; };
 		GL01 /* Glass+App.swift in Sources */ = {isa = PBXBuildFile; fileRef = GL02 /* Glass+App.swift */; };
 		GBD1 /* GlassBackdrop.swift in Sources */ = {isa = PBXBuildFile; fileRef = GBD2 /* GlassBackdrop.swift */; };
+		LTA1 /* LimitedAccess.swift in Sources */ = {isa = PBXBuildFile; fileRef = LTA2 /* LimitedAccess.swift */; };
+		STI1 /* String+Inflect.swift in Sources */ = {isa = PBXBuildFile; fileRef = STI2 /* String+Inflect.swift */; };
 		A0F4 /* AsyncLimiter.swift in Sources */ = {isa = PBXBuildFile; fileRef = B0F4 /* AsyncLimiter.swift */; };
 		A0F5 /* ScanProgressView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B0F5 /* ScanProgressView.swift */; };
 		T020 /* SweepSifterViewModelTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = S020 /* SweepSifterViewModelTests.swift */; };
@@ -90,6 +92,11 @@
 		U003 /* LibraryUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = R003 /* LibraryUITests.swift */; };
 		U004 /* SifterFlowUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = R004 /* SifterFlowUITests.swift */; };
 		1A2B3C4D5E6F708192A3B4C5 /* PostHog in Frameworks */ = {isa = PBXBuildFile; productRef = 2A3B4C5D6E7F8091A2B3C4D5 /* PostHog */; };
+		VC09 /* VideoAudioSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = VC59 /* VideoAudioSession.swift */; };
+		VC10 /* PlayerSeekChaser.swift in Sources */ = {isa = PBXBuildFile; fileRef = VC60 /* PlayerSeekChaser.swift */; };
+		VC11 /* VideoBackgroundWork.swift in Sources */ = {isa = PBXBuildFile; fileRef = VC61 /* VideoBackgroundWork.swift */; };
+		VC12 /* QualitySampleScheduler.swift in Sources */ = {isa = PBXBuildFile; fileRef = VC62 /* QualitySampleScheduler.swift */; };
+		VC13 /* VideoSifterTriggerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = VC63 /* VideoSifterTriggerTests.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -136,6 +143,8 @@
 		B0F3 /* Accessibility+App.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Accessibility+App.swift"; sourceTree = "<group>"; };
 		GL02 /* Glass+App.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Glass+App.swift"; sourceTree = "<group>"; };
 		GBD2 /* GlassBackdrop.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GlassBackdrop.swift; sourceTree = "<group>"; };
+		LTA2 /* LimitedAccess.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LimitedAccess.swift; sourceTree = "<group>"; };
+		STI2 /* String+Inflect.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "String+Inflect.swift"; sourceTree = "<group>"; };
 		B0F4 /* AsyncLimiter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AsyncLimiter.swift; sourceTree = "<group>"; };
 		B0F5 /* ScanProgressView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScanProgressView.swift; sourceTree = "<group>"; };
 		S020 /* SweepSifterViewModelTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SweepSifterViewModelTests.swift; sourceTree = "<group>"; };
@@ -196,6 +205,11 @@
 		S016 /* PhotoLibraryServiceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhotoLibraryServiceTests.swift; sourceTree = "<group>"; };
 		TPROD /* PhotoSifterTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = PhotoSifterTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		UPROD /* PhotoSifterUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = PhotoSifterUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		VC59 /* VideoAudioSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VideoAudioSession.swift; sourceTree = "<group>"; };
+		VC60 /* PlayerSeekChaser.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlayerSeekChaser.swift; sourceTree = "<group>"; };
+		VC61 /* VideoBackgroundWork.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VideoBackgroundWork.swift; sourceTree = "<group>"; };
+		VC62 /* QualitySampleScheduler.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QualitySampleScheduler.swift; sourceTree = "<group>"; };
+		VC63 /* VideoSifterTriggerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VideoSifterTriggerTests.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -256,6 +270,9 @@
 				BX04 /* QuickWinsService.swift */,
 				VC53 /* VideoLibraryService.swift */,
 				VC52 /* VideoTranscoder.swift */,
+				VC61 /* VideoBackgroundWork.swift */,
+				VC60 /* PlayerSeekChaser.swift */,
+				VC59 /* VideoAudioSession.swift */,
 			);
 			path = Services;
 			sourceTree = "<group>";
@@ -276,6 +293,7 @@
 				S014 /* DuplicateGroupSifterViewModelTests.swift */,
 				S020 /* SweepSifterViewModelTests.swift */,
 				VC58 /* VideoCompressionTests.swift */,
+				VC63 /* VideoSifterTriggerTests.swift */,
 				S015 /* AppSettingsTests.swift */,
 				S016 /* PhotoLibraryServiceTests.swift */,
 				BX32 /* CompletedBatchRestoreTests.swift */,
@@ -306,6 +324,7 @@
 				B0F3 /* Accessibility+App.swift */,
 				GL02 /* Glass+App.swift */,
 				B0F4 /* AsyncLimiter.swift */,
+				STI2 /* String+Inflect.swift */,
 			);
 			path = Utilities;
 			sourceTree = "<group>";
@@ -362,6 +381,7 @@
 				BX08 /* DuplicateGroupSifterViewModel.swift */,
 				BX21 /* SweepSifterViewModel.swift */,
 				VC57 /* VideoSifterViewModel.swift */,
+				VC62 /* QualitySampleScheduler.swift */,
 			);
 			path = ViewModels;
 			sourceTree = "<group>";
@@ -410,6 +430,7 @@
 			isa = PBXGroup;
 			children = (
 				GBD2 /* GlassBackdrop.swift */,
+				LTA2 /* LimitedAccess.swift */,
 			);
 			path = Shared;
 			sourceTree = "<group>";
@@ -625,7 +646,9 @@
 				A0F3 /* Accessibility+App.swift in Sources */,
 				GL01 /* Glass+App.swift in Sources */,
 				GBD1 /* GlassBackdrop.swift in Sources */,
+				LTA1 /* LimitedAccess.swift in Sources */,
 				A0F4 /* AsyncLimiter.swift in Sources */,
+				STI1 /* String+Inflect.swift in Sources */,
 				A0F5 /* ScanProgressView.swift in Sources */,
 				A0F2 /* Font+App.swift in Sources */,
 				A01B /* SettingsView.swift in Sources */,
@@ -636,12 +659,16 @@
 				X004 /* QuickWinsService.swift in Sources */,
 				VC03 /* VideoLibraryService.swift in Sources */,
 				VC02 /* VideoTranscoder.swift in Sources */,
+				VC11 /* VideoBackgroundWork.swift in Sources */,
+				VC10 /* PlayerSeekChaser.swift in Sources */,
+				VC09 /* VideoAudioSession.swift in Sources */,
 				X005 /* CompletedBatchCardView.swift in Sources */,
 				X008 /* DuplicateGroupSifterViewModel.swift in Sources */,
 				X009 /* DuplicateGroupSifterView.swift in Sources */,
 				X010 /* HistoryView.swift in Sources */,
 				X021 /* SweepSifterViewModel.swift in Sources */,
 				VC07 /* VideoSifterViewModel.swift in Sources */,
+				VC12 /* QualitySampleScheduler.swift in Sources */,
 				X022 /* SweepStripView.swift in Sources */,
 				X023 /* SweepSifterView.swift in Sources */,
 				X032 /* FlickCardArea.swift in Sources */,
@@ -671,6 +698,7 @@
 				T014 /* DuplicateGroupSifterViewModelTests.swift in Sources */,
 				T020 /* SweepSifterViewModelTests.swift in Sources */,
 				VC08 /* VideoCompressionTests.swift in Sources */,
+				VC13 /* VideoSifterTriggerTests.swift in Sources */,
 				T015 /* AppSettingsTests.swift in Sources */,
 				T016 /* PhotoLibraryServiceTests.swift in Sources */,
 				T030 /* CompletedBatchRestoreTests.swift in Sources */,

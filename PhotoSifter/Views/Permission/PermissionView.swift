@@ -3,65 +3,85 @@ import PostHog
 
 struct PermissionView: View {
     let onRequest: () async -> Void
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
         ZStack {
             GlassBackdrop()
 
-            VStack(spacing: 40) {
-                Spacer()
-
-                VStack(spacing: 28) {
-                    FlickDemoStack()
-
-                    VStack(spacing: 12) {
-                        Text("FlickPic")
-                            .scaledFont(size: 36, weight: .bold, design: .rounded)
-                            .foregroundStyle(.appForeground)
-
-                        Text("Flick right to keep, left to delete.\nKeep only the best shots.")
-                            .font(.system(.body, design: .rounded))
-                            .foregroundStyle(.appTextSecondary)
-                            .multilineTextAlignment(.center)
-                            .lineSpacing(4)
-                            .fixedSize(horizontal: false, vertical: true)
+            GeometryReader { proxy in
+                ScrollView {
+                    VStack(spacing: 40) {
+                        Spacer(minLength: 0)
+                        intro
+                        Spacer(minLength: 0)
+                        features
+                        Spacer(minLength: 0)
                     }
+                    .frame(minHeight: proxy.size.height)
                 }
+                .scrollBounceBehavior(.basedOnSize)
+            }
+            .safeAreaInset(edge: .bottom, spacing: 0) { continueButton }
+        }
+    }
 
-                Spacer()
+    private var intro: some View {
+        VStack(spacing: 28) {
+            if !dynamicTypeSize.isAccessibilitySize {
+                FlickDemoStack()
+            }
 
-                VStack(spacing: 16) {
-                    FeatureRow(icon: "wand.and.stars", text: "AI groups your near-duplicates")
-                    FeatureRow(icon: "trash.slash", text: "Deleted photos go to Recently Deleted")
-                }
-                .padding(.horizontal, 32)
+            VStack(spacing: 12) {
+                Text("FlickPic")
+                    .font(.system(.largeTitle, design: .rounded, weight: .bold))
+                    .foregroundStyle(.appForeground)
 
-                Spacer()
-
-                Button {
-                    PostHogSDK.shared.capture("photo_library_access_requested")
-                    PostHogAppLogger.photoLibraryAccessRequested()
-                    Task { await onRequest() }
-                } label: {
-                    Text("Continue")
-                        .scaledFont(size: 18, weight: .semibold, design: .rounded)
-                        .foregroundStyle(.appOnKeep)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 18)
-                        .background(
-                            LinearGradient(
-                                colors: [.appKeepFill, .appKeepDeep],
-                                startPoint: .leading,
-                                endPoint: .trailing
-                            ),
-                            in: RoundedRectangle(cornerRadius: 16, style: .continuous)
-                        )
-                }
-                .padding(.horizontal, 32)
-                .padding(.bottom, 48)
-                .accessibilityIdentifier("allowPhotoAccessButton")
+                Text("Flick right to keep, left to delete. Keep only the best shots.")
+                    .font(.system(.body, design: .rounded))
+                    .foregroundStyle(.appTextSecondary)
+                    .multilineTextAlignment(.center)
+                    .lineSpacing(4)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, 32)
             }
         }
+        .padding(.top, 24)
+    }
+
+    private var features: some View {
+        VStack(spacing: 16) {
+            FeatureRow(icon: "iphone", text: String(localized: "Finds similar shots right on your iPhone"))
+            FeatureRow(icon: "arrow.uturn.backward.circle", text: String(localized: "Deleted photos stay in Recently Deleted for 30 days"))
+        }
+        .padding(.horizontal, 32)
+    }
+
+    private var continueButton: some View {
+        Button {
+            PostHogSDK.shared.capture("photo_library_access_requested")
+            PostHogAppLogger.photoLibraryAccessRequested()
+            Task { await onRequest() }
+        } label: {
+            Text("Continue")
+                .font(.system(.title3, design: .rounded, weight: .semibold))
+                .foregroundStyle(.appOnKeep)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 18)
+                .background(
+                    LinearGradient(
+                        colors: [.appKeepFill, .appKeepDeep],
+                        startPoint: .leading,
+                        endPoint: .trailing
+                    ),
+                    in: RoundedRectangle(cornerRadius: 16, style: .continuous)
+                )
+        }
+        .buttonStyle(PressScaleButtonStyle(pressedScale: PressScale.card))
+        .padding(.horizontal, 32)
+        .padding(.top, 12)
+        .padding(.bottom, 16)
+        .accessibilityIdentifier("allowPhotoAccessButton")
     }
 }
 

@@ -16,8 +16,10 @@ struct ContentView: View {
             case .authorized, .limited:
                 HomeView()
                     .tint(.appKeep)
-            case .denied, .restricted:
+            case .denied:
                 DeniedView()
+            case .restricted:
+                RestrictedView()
             default:
                 PermissionView {
                     await vm.checkAuthorization()
@@ -31,29 +33,31 @@ private struct DeniedView: View {
     var body: some View {
         ZStack {
             GlassBackdrop()
-            VStack(spacing: 20) {
-                Image(systemName: "lock.fill")
-                    .scaledFont(size: 56)
-                    .foregroundStyle(.appTextSecondary)
-
-                Text("Photo Access Denied")
-                    .scaledFont(size: 24, weight: .bold, design: .rounded)
-                    .foregroundStyle(.appForeground)
-
-                Text("Open Settings → Privacy → Photos\nand allow access to FlickPic.")
-                    .font(.system(.callout, design: .rounded))
-                    .foregroundStyle(.appTextSecondary)
-                    .multilineTextAlignment(.center)
-
-                Button("Open Settings") {
-                    if let url = URL(string: UIApplication.openSettingsURLString) {
-                        UIApplication.shared.open(url)
-                    }
-                }
-                .font(.system(.callout, design: .rounded, weight: .semibold))
-                .foregroundStyle(.appKeep)
+            ContentUnavailableView {
+                Label("Photo Access Is Off", systemImage: "photo.on.rectangle.angled")
+            } description: {
+                Text("Allow FlickPic to access your photos in Settings to find similar shots.")
+            } actions: {
+                Button("Open Settings") { openAppSettings() }
+                    .buttonStyle(.borderedProminent)
+                    .foregroundStyle(.appOnKeep)
+                    .fontWeight(.semibold)
             }
-            .padding(32)
+            .fontDesign(.rounded)
+        }
+    }
+}
+
+private struct RestrictedView: View {
+    var body: some View {
+        ZStack {
+            GlassBackdrop()
+            ContentUnavailableView(
+                "Photo Access Is Restricted",
+                systemImage: "lock",
+                description: Text("Photo access is limited on this iPhone, for example by Screen Time. Ask the person who manages it to allow access.")
+            )
+            .fontDesign(.rounded)
         }
     }
 }

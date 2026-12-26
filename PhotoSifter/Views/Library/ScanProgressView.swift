@@ -132,9 +132,7 @@ struct ScanProgressView: View {
             }
         }
         if groupCount > 0 {
-            parts.append(groupCount == 1
-                ? String(localized: "1 group")
-                : String(localized: "\(groupCount) groups"))
+            parts.append(String.inflected("^[\(groupCount) group](inflect: true)"))
         }
         if progress.cloudSkipped > 0 {
             parts.append(String(localized: "\(progress.cloudSkipped.formatted()) in iCloud skipped"))
@@ -147,7 +145,7 @@ struct ScanProgressView: View {
         if progress.phase == .comparing {
             parts.append(progress.fraction.formatted(.percent.precision(.fractionLength(0))))
         }
-        if groupCount > 0 { parts.append(String(localized: "\(groupCount) groups found")) }
+        if groupCount > 0 { parts.append(String.inflected("^[\(groupCount) group](inflect: true) found")) }
         if let cloud = cloudLine { parts.append(cloud) }
         return parts.joined(separator: ", ")
     }

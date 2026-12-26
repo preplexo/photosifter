@@ -1,53 +1,41 @@
 import SwiftUI
 
-enum AppearanceMode: String, CaseIterable, Identifiable {
-    case system
-    case light
-    case dark
-
-    var id: Self { self }
-
-    var title: String {
-        switch self {
-        case .system: "System"
-        case .light:  "Light"
-        case .dark:   "Dark"
-        }
-    }
-
-    var userInterfaceStyle: UIUserInterfaceStyle {
-        switch self {
-        case .system: .unspecified
-        case .light:  .light
-        case .dark:   .dark
-        }
-    }
-}
-
 @Observable
 final class AppSettings {
-    private static let cloudKey = "allowCloudDownload"
-    private static let appearanceKey = "appearanceMode"
-    static let defaultAllowCloudDownload = false
-
-    var allowCloudDownload: Bool {
-        didSet { UserDefaults.standard.set(allowCloudDownload, forKey: Self.cloudKey) }
+    private enum Key {
+        static let cloud = "allowCloudDownload"
+        static let sound = "soundEnabled"
+        static let haptics = "hapticsEnabled"
     }
 
-    var appearance: AppearanceMode {
-        didSet { UserDefaults.standard.set(appearance.rawValue, forKey: Self.appearanceKey) }
+    static let defaultAllowCloudDownload = false
+    static let defaultSoundEnabled = true
+    static let defaultHapticsEnabled = true
+
+    var allowCloudDownload: Bool {
+        didSet { UserDefaults.standard.set(allowCloudDownload, forKey: Key.cloud) }
+    }
+
+    var soundEnabled: Bool {
+        didSet { UserDefaults.standard.set(soundEnabled, forKey: Key.sound) }
+    }
+
+    var hapticsEnabled: Bool {
+        didSet { UserDefaults.standard.set(hapticsEnabled, forKey: Key.haptics) }
     }
 
     init() {
-        let stored = UserDefaults.standard.object(forKey: Self.cloudKey)
-        allowCloudDownload = stored != nil ? UserDefaults.standard.bool(forKey: Self.cloudKey) : Self.defaultAllowCloudDownload
-
-        let storedAppearance = UserDefaults.standard.string(forKey: Self.appearanceKey)
-        appearance = storedAppearance.flatMap(AppearanceMode.init(rawValue:)) ?? .system
+        allowCloudDownload = Self.bool(Key.cloud, default: Self.defaultAllowCloudDownload)
+        soundEnabled = Self.bool(Key.sound, default: Self.defaultSoundEnabled)
+        hapticsEnabled = Self.bool(Key.haptics, default: Self.defaultHapticsEnabled)
     }
 
-    static var cloudDownloadEnabled: Bool {
-        guard UserDefaults.standard.object(forKey: cloudKey) != nil else { return defaultAllowCloudDownload }
-        return UserDefaults.standard.bool(forKey: cloudKey)
+    static var cloudDownloadEnabled: Bool { bool(Key.cloud, default: defaultAllowCloudDownload) }
+    static var isSoundEnabled: Bool { bool(Key.sound, default: defaultSoundEnabled) }
+    static var isHapticsEnabled: Bool { bool(Key.haptics, default: defaultHapticsEnabled) }
+
+    private static func bool(_ key: String, default fallback: Bool) -> Bool {
+        guard UserDefaults.standard.object(forKey: key) != nil else { return fallback }
+        return UserDefaults.standard.bool(forKey: key)
     }
 }

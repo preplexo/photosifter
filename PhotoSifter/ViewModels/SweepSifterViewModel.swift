@@ -176,6 +176,22 @@ final class SweepSifterViewModel {
         groupIDByAsset[asset.localIdentifier]
     }
 
+    /// Photos in the current photo's group, counting the current one.
+    var currentGroupSize: Int {
+        guard let asset = currentAsset, let group = groupIDByAsset[asset.localIdentifier] else { return 0 }
+        return queue.reduce(0) { $0 + (groupIDByAsset[$1.localIdentifier] == group ? 1 : 0) }
+    }
+
+    /// True when deleting the current photo would delete its whole group:
+    /// every other photo in the group is already marked for deletion.
+    var deletingCurrentEmptiesGroup: Bool {
+        guard let asset = currentAsset, let group = groupIDByAsset[asset.localIdentifier] else { return false }
+        let others = queue.filter {
+            $0.localIdentifier != asset.localIdentifier && groupIDByAsset[$0.localIdentifier] == group
+        }
+        return !others.isEmpty && others.allSatisfy { decisions[$0.localIdentifier] == .delete }
+    }
+
     // MARK: - Swipe actions
 
     func swipeRight() { recordDecision(.keep) }

@@ -16,9 +16,8 @@ final class PermissionFlowUITests: PhotoSifterUITestCase {
         launchFresh()
 
         let bullets = [
-            "AI groups your near-duplicates",
-            "Swipe right to keep, left to delete",
-            "Deleted photos go to Recently Deleted",
+            "Finds similar shots right on your iPhone",
+            "Deleted photos stay in Recently Deleted for 30 days",
         ]
         for text in bullets {
             XCTAssertTrue(

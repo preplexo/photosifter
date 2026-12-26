@@ -21,6 +21,9 @@ struct SweepSifterView: View {
     @State private var dragProgress: Double = 0
     @State private var throwCommand: ThrowCommand? = nil
     @State private var pendingFlicksSave: Task<Void, Never>?
+    @State private var confirmDeleteWholeGroup = false
+    @State private var wholeGroupSize = 0
+    @State private var cardResetToken = 0
 
     private var hasSessionActivity: Bool {
         vm.sessionDeletedCount + vm.sessionKeptCount > 0
@@ -66,6 +69,15 @@ struct SweepSifterView: View {
             vm.appendGroups(libraryVM.groups)
             preloadUpcomingImages()
         }
+        .deleteWholeGroupConfirmation(
+            isPresented: $confirmDeleteWholeGroup,
+            photoCount: wholeGroupSize,
+            onConfirm: { vm.swipeLeft() },
+            onCancel: {
+                dragProgress = 0
+                cardResetToken += 1
+            }
+        )
         .onChange(of: vm.unappliedDecisions) { _, pending in
             savePendingFlicks(pending)
         }
@@ -157,8 +169,13 @@ struct SweepSifterView: View {
                 dragProgress = 0
                 vm.swipeRight()
             },
-            onSwipeLeft:  {
+            onSwipeLeft: {
                 dragProgress = 0
+                guard !vm.deletingCurrentEmptiesGroup else {
+                    wholeGroupSize = vm.currentGroupSize
+                    confirmDeleteWholeGroup = true
+                    return
+                }
                 vm.swipeLeft()
             },
             onSkip: {
@@ -169,6 +186,7 @@ struct SweepSifterView: View {
             onProgressChange: { dragProgress = $0 },
             throwCommand: throwCommand,
             dragProgress: dragProgress,
+            cardResetToken: cardResetToken,
             strip: {
                 SweepStripView(
                     assets: vm.queue,
@@ -235,7 +253,7 @@ struct SweepSifterView: View {
         StatusPanel(
             symbol: "checkmark.circle.fill",
             symbolColor: .appKeep,
-            title: "All clear!",
+            title: "All Clear",
             message: "No look-alike photos right now."
         ) {
             quickWinButtons
@@ -545,9 +563,8 @@ struct AmbientBackdrop: View {
     let asset: PHAsset?
     @State private var image: UIImage?
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
-    @Environment(\.colorScheme) private var colorScheme
-
     private static let thumbnailSide: CGFloat = 48
+    private static let imageOpacity: Double = 0.5
 
     var body: some View {
         Color.appBackground
@@ -563,7 +580,7 @@ struct AmbientBackdrop: View {
                         .resizable()
                         .interpolation(.high)
                         .scaledToFill()
-                        .opacity(colorScheme == .dark ? 0.5 : 0.35)
+                        .opacity(Self.imageOpacity)
                         .id(image)
                         .transition(.opacity)
                 }

@@ -20,10 +20,7 @@ struct SessionSummaryView: View {
     @State private var animatedCount: Int = 0
     @State private var animatedBytes: Int64 = 0
     @State private var totalBytes: Int64 = 0
-    @State private var headline: String = ""
     @State private var nextThumbnails: [UIImage] = []
-    @State private var countdown: Int = 5
-    @State private var autoTask: Task<Void, Never>?
     @State private var burstStart: Date?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -34,24 +31,9 @@ struct SessionSummaryView: View {
         return false
     }
 
-    private static let savedHeadlines: [String] = [
-        "Cleaned up.",
-        "Space restored.",
-        "Bytes back.",
-        "Lighter library.",
-        "Goodbye, doubles.",
-        "Less is more.",
-        "Curated, not hoarded.",
-        "Future you waves.",
-        "Done and dusted.",
-        "On a roll.",
-    ]
-
-    private static let keptAllHeadlines: [String] = [
-        "All keepers.",
-        "Every shot stays.",
-        "Good eye.",
-    ]
+    private var headline: String {
+        deletedCount > 0 ? String(localized: "Cleaned Up") : String(localized: "All Kept")
+    }
 
     var body: some View {
         ZStack {
@@ -78,26 +60,13 @@ struct SessionSummaryView: View {
                 await runCommittedAnimation()
             }
         }
-        .onDisappear { autoTask?.cancel() }
         .onChange(of: outcome) { _, newOutcome in
             guard newOutcome == .committed || newOutcome == .nothingToDelete else { return }
             Task { await runCommittedAnimation() }
         }
-        // Tick on each integer increment during the count-up animation
-        .onChange(of: animatedCount) { _, newCount in
-            guard newCount > 0 else { return }
-            HapticManager.shared.playTick()
-        }
-        // Tick on each countdown decrement (4 → 3 → 2 → 1)
-        .onChange(of: countdown) { _, newVal in
-            guard newVal < 5 else { return }
-            HapticManager.shared.playTick()
-        }
     }
 
     private func runCommittedAnimation() async {
-        let pool = deletedCount > 0 ? Self.savedHeadlines : Self.keptAllHeadlines
-        headline = pool.randomElement() ?? "Done."
         totalBytes = deletedBytes
         animatedCount = 0
         animatedBytes = 0
@@ -116,22 +85,6 @@ struct SessionSummaryView: View {
             burstStart = nil
         } else {
             await tickUp(count: deletedCount, bytes: totalBytes, from: now, duration: Self.plainCountUpDuration)
-        }
-        if nextGroup != nil { startCountdown() }
-    }
-
-    private func startCountdown() {
-        autoTask?.cancel()
-        countdown = 5
-        autoTask = Task {
-            for i in stride(from: 5, through: 1, by: -1) {
-                countdown = i
-                try? await Task.sleep(for: .seconds(1))
-                guard !Task.isCancelled else { return }
-            }
-            guard !Task.isCancelled else { return }
-            doDissmiss()
-            onContinue?()
         }
     }
 
@@ -207,17 +160,14 @@ struct SessionSummaryView: View {
             if let next = nextGroup {
                 // UP NEXT card + Continue merged into one tappable block
                 Button {
-                    HapticManager.shared.playNavigate()
-                    autoTask?.cancel()
                     doDissmiss()
                     onContinue?()
                 } label: {
-                    nextBatchCard(next: next, countdown: countdown)
+                    nextBatchCard(next: next)
                 }
                 .accessibilityIdentifier("continueSiftingButton")
             } else {
                 Button {
-                    HapticManager.shared.playNavigate()
                     doDissmiss()
                     onContinue?()
                 } label: {
@@ -239,13 +189,12 @@ struct SessionSummaryView: View {
 
             if deletedCount > 0 {
                 Button {
-                    HapticManager.shared.playNavigate()
                     openRecentlyDeleted()
                 } label: {
                     VStack(spacing: 4) {
                         Label("Open Photos", systemImage: "photo.on.rectangle")
                             .scaledFont(size: 14, weight: .medium, design: .rounded)
-                        Text("Deleted photos stay 30 days in Collections → Utilities → Recently Deleted.")
+                        Text(Self.recentlyDeletedHint)
                             .font(.system(.caption, design: .rounded))
                             .multilineTextAlignment(.center)
                             .lineLimit(3)
@@ -261,7 +210,7 @@ struct SessionSummaryView: View {
     }
 
     @ViewBuilder
-    private func nextBatchCard(next: PhotoGroup, countdown: Int? = nil) -> some View {
+    private func nextBatchCard(next: PhotoGroup) -> some View {
         VStack(spacing: 0) {
             // 2x2 thumbnail grid fills most of the card
             GeometryReader { geo in
@@ -298,7 +247,7 @@ struct SessionSummaryView: View {
                 }
 
                 VStack(spacing: 2) {
-                    Text("\(next.assets.count) photos")
+                    Text("^[\(next.assets.count) photo](inflect: true)")
                         .font(.system(.subheadline, design: .rounded, weight: .semibold))
                         .foregroundStyle(.appForeground)
                     if let date = next.captureDate {
@@ -308,13 +257,11 @@ struct SessionSummaryView: View {
                     }
                 }
 
-                Text(countdown.map { "Continue · \($0)" } ?? "Continue")
+                Text("Continue")
                     .font(.system(.body, design: .rounded, weight: .semibold))
                     .foregroundStyle(.appOnKeep)
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 14)
-                    .contentTransition(.numericText())
-                    .animation(.default, value: countdown)
                     .background(
                         LinearGradient(
                             colors: [.appKeepFill, .appKeepDeep],
@@ -337,7 +284,7 @@ struct SessionSummaryView: View {
 
         Image(systemName: "exclamationmark.triangle.fill")
             .scaledFont(size: 44)
-            .foregroundStyle(Color(hex: "FFB84D"))
+            .symbolRenderingMode(.multicolor)
 
         Text(cancelledTitle)
             .font(.system(.title, design: .rounded, weight: .bold))
@@ -393,14 +340,14 @@ struct SessionSummaryView: View {
     }
 
     private var cancelledTitle: String {
-        if case .cancelledByUser = outcome { return "Nothing was deleted" }
-        return "Couldn't delete photos"
+        if case .cancelledByUser = outcome { return String(localized: "Nothing Was Deleted") }
+        return String(localized: "Couldn’t Delete Photos")
     }
 
     private var cancelledSubtitle: String {
         switch outcome {
         case .cancelledByUser:
-            return "You dismissed the deletion request. Your swipe decisions are saved — try again whenever you're ready."
+            return String(localized: "Your choices are saved. Try again when you’re ready.")
         case .failed(let reason):
             return reason
         default:
@@ -411,21 +358,15 @@ struct SessionSummaryView: View {
     // MARK: - Helpers
 
     private var animatedBytesString: String {
-        if animatedBytes >= 1_000_000_000 {
-            return String(format: "%.0f GB", Double(animatedBytes) / 1_000_000_000)
-        } else if animatedBytes >= 1_000_000 {
-            return String(format: "%.0f MB", Double(animatedBytes) / 1_000_000)
-        } else {
-            return Self.numericByteFormatter.string(fromByteCount: animatedBytes)
-        }
+        Self.numericByteFormatter.string(fromByteCount: animatedBytes)
     }
 
-    /// Below 1 MB only: digits in KB, so the count-up reads "0 KB", "98 KB",
-    /// never "Zero KB" or "0 bytes".
+    /// Digits only, so the count-up reads "0 KB", "98 KB", "1.4 GB", never
+    /// "Zero KB" or "0 bytes".
     private static let numericByteFormatter: ByteCountFormatter = {
         let f = ByteCountFormatter()
         f.countStyle = .file
-        f.allowedUnits = .useKB
+        f.allowedUnits = [.useKB, .useMB, .useGB]
         f.allowsNonnumericFormatting = false
         return f
     }()
@@ -468,6 +409,13 @@ struct SessionSummaryView: View {
     /// Opens the Photos app. iOS has no public link to the Recently Deleted
     /// album, so the button label tells the user where to find it.
     private static let photosAppURL = "photos-redirect://"
+
+    private static var recentlyDeletedHint: String {
+        if #available(iOS 18.0, *) {
+            return String(localized: "Deleted photos stay in Recently Deleted for 30 days. Find it in Photos under Collections → Utilities.")
+        }
+        return String(localized: "Deleted photos stay in Recently Deleted for 30 days. Find it in Photos under Albums → Utilities.")
+    }
 }
 
 /// Tiny glowing specks appear in a tight ring around the "space saved"

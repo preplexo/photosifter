@@ -4,13 +4,17 @@ import PostHog
 
 struct DuplicateGroupSifterView: View {
     @Environment(LibraryViewModel.self) private var libraryVM
-    @Environment(\.dismiss) private var dismiss
+    @Environment(AppNavigator.self) private var navigator
     @State private var vm: DuplicateGroupSifterViewModel
-    @State private var cardKey: UUID = UUID()
-    @State private var swipeProgress: Double = 0
-    @State private var isDone: Bool = false
-    @State private var currentAssetIndex: Int = 0
-    @State private var imageCache: [String: UIImage] = [:]
+    @State private var isDone = false
+    @State private var currentAssetIndex = 0
+    @State private var dragProgress: Double = 0
+    @State private var imageCache = ImagePreloadCache()
+
+    private enum BadgeText {
+        static let merge = String(localized: "MERGE")
+        static let keepAll = String(localized: "KEEP ALL")
+    }
 
     init(groups: [PhotoGroup]) {
         _vm = State(initialValue: DuplicateGroupSifterViewModel(groups: groups))
@@ -18,52 +22,35 @@ struct DuplicateGroupSifterView: View {
 
     var body: some View {
         ZStack {
-            GlassBackdrop()
+            AmbientBackdrop(asset: currentAsset)
             if isDone {
                 summaryContent
             } else if vm.isCommitting {
                 committingContent
-            } else {
+            } else if vm.needsRetry {
+                retryContent
+            } else if !vm.isComplete {
                 mainContent
             }
-            swipeVignette.allowsHitTesting(false)
         }
         .navigationTitle(navigationTitle)
         .navigationBarTitleDisplayMode(.inline)
         .sideMenuToolbar(locked: vm.isCommitting)
         .onChange(of: vm.isComplete) { _, complete in
             guard complete else { return }
-            Task {
-                await vm.commitDecisions()
-                switch vm.commitOutcome {
-                case .committed, .nothingToDelete:
-                    PostHogSDK.shared.capture("duplicate_session_completed", properties: [
-                        "group_count": vm.groups.count,
-                        "merged_group_count": vm.mergedCount,
-                        "deleted_photo_count": vm.deletedCount,
-                        "freed_bytes": vm.deletedBytes
-                    ])
-                    libraryVM.removeQuickWins(ofCategory: .duplicates)
-                    try? await Task.sleep(for: .milliseconds(400))
-                    isDone = true
-                default:
-                    // cancelledByUser or failed — stay on the swipe screen so the
-                    // user can retry or try again later.
-                    SoundManager.shared.playFailure()
-                }
-            }
+            Task { await commit() }
         }
         .onChange(of: vm.currentIndex) { _, _ in
             currentAssetIndex = 0
-            cardKey = UUID()
-            swipeProgress = 0
-            preloadGroupImages()
+            dragProgress = 0
+            preloadImages()
         }
-        .task { preloadGroupImages() }
+        .task { preloadImages() }
     }
 
     private var navigationTitle: String {
-        "Duplicate \(min(vm.currentIndex + 1, vm.groups.count)) of \(vm.groups.count)"
+        guard !vm.isComplete else { return String(localized: "Exact Duplicates") }
+        return String(localized: "\(vm.currentIndex + 1) of \(vm.groups.count)")
     }
 
     private var currentAsset: PHAsset? {
@@ -71,141 +58,157 @@ struct DuplicateGroupSifterView: View {
         return group.assets[currentAssetIndex]
     }
 
-    // MARK: - Main content
-
-    private var mainContent: some View {
-        VStack(spacing: 0) {
-            if let group = vm.currentGroup {
-                BatchStripView(
-                    group: group,
-                    currentAssetID: currentAsset?.localIdentifier,
-                    onTap: { asset in
-                        if let idx = group.assets.firstIndex(where: { $0.localIdentifier == asset.localIdentifier }) {
-                            currentAssetIndex = idx
-                            cardKey = UUID()
-                            swipeProgress = 0
-                        }
-                    }
-                )
-                .padding(.top, 8)
-            }
-
-            if let asset = currentAsset {
-                SwipeCardView(
-                    asset: asset,
-                    preloadedImage: imageCache[asset.localIdentifier],
-                    onSwipeRight: {
-                        vm.swipeKeepAll()
-                        cardKey = UUID()
-                        swipeProgress = 0
-                    },
-                    onSwipeLeft: {
-                        vm.swipeMerge()
-                        cardKey = UUID()
-                        swipeProgress = 0
-                    },
-                    onSkip: nil,
-                    onProgressChange: { swipeProgress = $0 },
-                    rightBadgeLabel: "KEEP ALL",
-                    leftBadgeLabel: "MERGE"
-                )
-                .id(cardKey)
-                .accessibilityIdentifier("photoCard")
-                .padding(.horizontal, 16)
-                .padding(.vertical, 12)
-            }
-
-            bottomBar
-                .padding(.horizontal, 24)
-                .padding(.bottom, 16)
+    private func commit() async {
+        await vm.commitDecisions()
+        switch vm.commitOutcome {
+        case .committed, .nothingToDelete:
+            PostHogSDK.shared.capture("duplicate_session_completed", properties: [
+                "group_count": vm.groups.count,
+                "merged_group_count": vm.mergedCount,
+                "deleted_photo_count": vm.deletedCount,
+                "freed_bytes": vm.deletedBytes
+            ])
+            libraryVM.removeQuickWins(ofCategory: .duplicates)
+            HapticManager.shared.playBatchComplete()
+            SoundManager.shared.playSuccess()
+            withAnimation(.smooth) { isDone = true }
+        default:
+            SoundManager.shared.playFailure()
         }
     }
 
-    // MARK: - Bottom bar
+    // MARK: - Main content
+
+    private var mainContent: some View {
+        FlickCardArea(
+            currentAsset: currentAsset,
+            nextAsset: vm.nextGroup?.assets.first,
+            imageCache: imageCache,
+            groupID: vm.currentGroup?.id,
+            onSwipeRight: {
+                dragProgress = 0
+                vm.swipeKeepAll()
+            },
+            onSwipeLeft: {
+                dragProgress = 0
+                vm.swipeMerge()
+            },
+            onSkip: nil,
+            onProgressChange: { dragProgress = $0 },
+            dragProgress: dragProgress,
+            leftBadgeLabel: BadgeText.merge,
+            rightBadgeLabel: BadgeText.keepAll,
+            strip: {
+                if let group = vm.currentGroup {
+                    BatchStripView(
+                        group: group,
+                        currentAssetID: currentAsset?.localIdentifier,
+                        onTap: { asset in
+                            guard let index = group.assets.firstIndex(where: { $0.localIdentifier == asset.localIdentifier }) else { return }
+                            currentAssetIndex = index
+                        }
+                    )
+                    .id(group.id)
+                    .padding(.top, 8)
+                }
+            },
+            primaryActions: { EmptyView() },
+            bottomBar: { bottomBar }
+        )
+    }
 
     private var bottomBar: some View {
         VStack(spacing: 14) {
-            GeometryReader { geo in
-                ZStack(alignment: .leading) {
-                    RoundedRectangle(cornerRadius: 3)
-                        .fill(Color.appForeground.opacity(0.12))
-                        .frame(height: 4)
-                    RoundedRectangle(cornerRadius: 3)
-                        .fill(Color.appAccent)
-                        .frame(width: geo.size.width * vm.progress, height: 4)
-                        .animation(.spring(duration: 0.4), value: vm.progress)
-                }
-            }
-            .frame(height: 4)
+            ProgressView(value: vm.progress)
+                .tint(.appAccent)
+                .animation(.smooth, value: vm.progress)
+                .accessibilityLabel("Progress")
 
             HStack {
                 Label("Merge", systemImage: "arrow.left")
-                    .font(.system(.footnote, design: .rounded, weight: .medium))
-                    .foregroundStyle(.appDelete.opacity(0.7))
+                    .foregroundStyle(.appDelete)
                 Spacer()
                 Label("Keep All", systemImage: "arrow.right")
-                    .font(.system(.footnote, design: .rounded, weight: .medium))
-                    .foregroundStyle(.appKeep.opacity(0.7))
+                    .foregroundStyle(.appKeep)
             }
+            .font(.system(.footnote, design: .rounded, weight: .medium))
+            .accessibilityHidden(true)
         }
+        .padding(.horizontal, 24)
+        .padding(.bottom, 16)
     }
 
     // MARK: - States
 
     private var committingContent: some View {
-        VStack(spacing: 24) {
-            Spacer()
-            ProgressView().scaleEffect(1.5).tint(.appAccent)
-            Text("Merging duplicates…")
-                .font(.system(.title, design: .rounded, weight: .bold))
+        VStack(spacing: 20) {
+            ProgressView()
+                .controlSize(.large)
+                .tint(.appAccent)
+            Text("Merging Duplicates…")
+                .font(.system(.title2, design: .rounded, weight: .bold))
                 .foregroundStyle(.appForeground)
-            Spacer()
         }
+    }
+
+    private var retryContent: some View {
+        ContentUnavailableView {
+            Label(retryTitle, systemImage: "exclamationmark.triangle.fill")
+                .symbolRenderingMode(.multicolor)
+        } description: {
+            Text(retryMessage)
+        } actions: {
+            Button("Try Again") { Task { await commit() } }
+                .buttonStyle(.borderedProminent)
+                .foregroundStyle(.appOnKeep)
+                .fontWeight(.semibold)
+            Button("Review Again") { vm.reviewAgain() }
+        }
+        .fontDesign(.rounded)
+    }
+
+    private var retryTitle: String {
+        if case .cancelledByUser = vm.commitOutcome { return String(localized: "Nothing Was Deleted") }
+        return String(localized: "Couldn’t Delete Photos")
+    }
+
+    private var retryMessage: String {
+        if case .failed(let reason) = vm.commitOutcome { return reason }
+        return String(localized: "Your choices are saved. Try again when you’re ready.")
     }
 
     private var summaryContent: some View {
         VStack(spacing: 28) {
             Spacer()
 
-            Text("Duplicates cleared.")
-                .scaledFont(size: 30, weight: .bold, design: .rounded)
+            Text("Duplicates Cleared")
+                .font(.system(.title, design: .rounded, weight: .bold))
                 .foregroundStyle(.appForeground)
                 .multilineTextAlignment(.center)
 
             HStack(spacing: 0) {
-                VStack(spacing: 6) {
-                    Text("\(vm.mergedCount)")
-                        .scaledFont(size: 56, weight: .black, design: .rounded)
-                        .foregroundStyle(.appDelete)
-                    Text(vm.mergedCount == 1 ? "group merged" : "groups merged")
-                        .font(.system(.footnote, design: .rounded, weight: .medium))
-                        .foregroundStyle(.appTextSecondary)
-                }
-                .frame(maxWidth: .infinity)
+                stat(
+                    value: Text(vm.mergedCount, format: .number),
+                    caption: Text(vm.mergedCount == 1 ? "group merged" : "groups merged"),
+                    tint: .appDelete
+                )
 
                 Rectangle()
                     .fill(Color.appForeground.opacity(0.1))
                     .frame(width: 1, height: 56)
                     .padding(.horizontal, 20)
 
-                VStack(spacing: 6) {
-                    Text(vm.deletedBytes > 0
-                         ? ByteCountFormatter.string(fromByteCount: vm.deletedBytes, countStyle: .file)
-                         : (vm.deletedCount > 0 ? "\(vm.deletedCount)" : "—"))
-                        .scaledFont(size: vm.deletedBytes > 0 ? 38 : 56, weight: .black, design: .rounded)
-                        .foregroundStyle(.appAccent)
-                        .minimumScaleFactor(0.5)
-                        .lineLimit(1)
-                    Text(vm.deletedBytes > 0 ? "space freed" : "photos deleted")
-                        .font(.system(.footnote, design: .rounded, weight: .medium))
-                        .foregroundStyle(.appTextSecondary)
-                }
-                .frame(maxWidth: .infinity)
+                stat(
+                    value: Text(vm.deletedBytes.formatted(.byteCount(style: .file))),
+                    caption: Text("space saved"),
+                    tint: .appAccent
+                )
             }
+            .accessibilityElement(children: .combine)
 
             Spacer()
 
-            Button { dismiss() } label: {
+            Button { navigator.path = [] } label: {
                 Text("Done")
                     .font(.system(.body, design: .rounded, weight: .semibold))
                     .foregroundStyle(.appOnKeep)
@@ -219,50 +222,34 @@ struct DuplicateGroupSifterView: View {
                         in: RoundedRectangle(cornerRadius: 16, style: .continuous)
                     )
             }
+            .buttonStyle(PressScaleButtonStyle(pressedScale: PressScale.card))
         }
         .padding(.horizontal, 24)
         .padding(.bottom, 32)
     }
 
-    // MARK: - Vignette
-
-    private var swipeVignette: some View {
-        GeometryReader { geo in
-            let magnitude = abs(swipeProgress)
-            let tint: Color = swipeProgress >= 0 ? .appKeep : .appDelete
-            let radius = hypot(geo.size.width, geo.size.height) * 0.6
-            RadialGradient(
-                gradient: Gradient(stops: [
-                    .init(color: .clear,                         location: 0.00),
-                    .init(color: .clear,                         location: 0.32),
-                    .init(color: tint.opacity(magnitude * 0.04), location: 0.46),
-                    .init(color: tint.opacity(magnitude * 0.09), location: 0.58),
-                    .init(color: tint.opacity(magnitude * 0.16), location: 0.69),
-                    .init(color: tint.opacity(magnitude * 0.26), location: 0.79),
-                    .init(color: tint.opacity(magnitude * 0.38), location: 0.88),
-                    .init(color: tint.opacity(magnitude * 0.52), location: 0.95),
-                    .init(color: tint.opacity(magnitude * 0.68), location: 1.00),
-                ]),
-                center: .center,
-                startRadius: 0,
-                endRadius: radius
-            )
-            .animation(.easeOut(duration: 0.15), value: swipeProgress)
-            .ignoresSafeArea()
+    private func stat(value: Text, caption: Text, tint: Color) -> some View {
+        VStack(spacing: 6) {
+            value
+                .font(.system(.largeTitle, design: .rounded, weight: .black))
+                .foregroundStyle(tint)
+                .monospacedDigit()
+                .lineLimit(1)
+                .minimumScaleFactor(0.5)
+            caption
+                .font(.system(.footnote, design: .rounded, weight: .medium))
+                .foregroundStyle(.appTextSecondary)
         }
+        .frame(maxWidth: .infinity)
     }
 
     // MARK: - Preloading
 
-    private func preloadGroupImages() {
-        guard let group = vm.currentGroup else { return }
+    private func preloadImages() {
+        let assets = (vm.currentGroup?.assets ?? []) + (vm.nextGroup?.assets.prefix(1) ?? [])
         Task(priority: .utility) {
-            for asset in group.assets {
-                let id = asset.localIdentifier
-                guard imageCache[id] == nil else { continue }
-                if case .loaded(let img) = await PhotoLibraryService.shared.loadFullImage(for: asset) {
-                    imageCache[id] = img
-                }
+            for asset in assets {
+                _ = await imageCache.load(asset)
             }
         }
     }

@@ -12,6 +12,8 @@ final class HapticManager {
     private let heavy = UIImpactFeedbackGenerator(style: .heavy)
     private let medium = UIImpactFeedbackGenerator(style: .medium)
 
+    private var isEnabled: Bool { AppSettings.isHapticsEnabled }
+
     private init() {
         prepareEngine()
         [rigid, heavy, medium].forEach { $0.prepare() }
@@ -42,16 +44,19 @@ final class HapticManager {
     /// restarts it on the main thread, which drops frames on the first throw.
     /// Starting it off the main thread when a drag begins hides that cost.
     func warmUp() {
+        guard isEnabled else { return }
         engine?.start(completionHandler: nil)
     }
 
     func playKeep() {
+        guard isEnabled else { return }
         if play(keepPlayer) { return }
         rigid.impactOccurred(intensity: 0.9)
         rigid.prepare()
     }
 
     func playDelete() {
+        guard isEnabled else { return }
         if play(deletePlayer) { return }
         heavy.impactOccurred(intensity: 1.0)
         heavy.prepare()
@@ -96,11 +101,13 @@ final class HapticManager {
     }
 
     func playUndo() {
+        guard isEnabled else { return }
         medium.impactOccurred(intensity: 1.0)
         medium.prepare()
     }
 
     func playBatchComplete() {
+        guard isEnabled else { return }
         guard CHHapticEngine.capabilitiesForHardware().supportsHaptics,
               let engine else {
             UINotificationFeedbackGenerator().notificationOccurred(.success)
@@ -124,16 +131,19 @@ final class HapticManager {
     }
 
     func playDragTick() {
+        guard isEnabled else { return }
         UISelectionFeedbackGenerator().selectionChanged()
     }
 
     // Light tick for counters and countdown — same feel as drag threshold but contextually distinct
     func playTick() {
+        guard isEnabled else { return }
         UISelectionFeedbackGenerator().selectionChanged()
     }
 
     // Light tap for navigation and CTA buttons
     func playNavigate() {
+        guard isEnabled else { return }
         UIImpactFeedbackGenerator(style: .light).impactOccurred(intensity: 0.8)
     }
 }

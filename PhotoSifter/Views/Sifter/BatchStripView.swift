@@ -66,6 +66,7 @@ struct BatchStripView: View {
             }
             .frame(width: thumbSize, height: thumbSize)
             .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
+            .animation(.easeOut(duration: 0.2), value: thumbnails[asset.localIdentifier] == nil)
             .opacity(decision == .delete ? 0.45 : 1.0)
 
             if let decision {
